@@ -7,7 +7,7 @@ window.HRA_CONFIG = {
 
   // Název rozehrané hry. Pro zkoušení použijte např. "test1", na Vánoce "vanoce".
   // Změnou názvu začnete úplně novou hru od nuly.
-  GAME_ID: "test2",
+  GAME_ID: "test3",
 
   // Pro vaše testování: adresa ...?test=skritek přeskočí odpočet.
   TEST_KEY: "skritek",

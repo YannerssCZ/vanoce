@@ -32,7 +32,7 @@ let G = {};               // sdílený stav hry
 let offset = 0;           // rozdíl hodin vůči serveru
 const now = () => Date.now() + offset;
 const posluchaci = [];
-const Sync = { mode:'?', update:null, odpojeni:null };
+const Sync = { mode:'?', update:null, odpojeni:null, nacteno:false };
 
 function nastavCestu(obj, cesta, hodnota){
   const casti = cesta.split('/'); let o = obj;
@@ -59,6 +59,7 @@ function initLokalni(){
   if (bc) bc.onmessage = nacti;
   addEventListener('storage', e=>{ if (e.key===KEY) nacti(); });
   Sync.reset = () => { localStorage.removeItem(KEY); if (bc) bc.postMessage(1); };
+  Sync.nacteno = true;
   nacti();
 }
 function initFirebase(){
@@ -68,7 +69,7 @@ function initFirebase(){
   const root = db.ref('hry/'+CFG.GAME_ID);
   db.ref('.info/serverTimeOffset').on('value', s=>{ offset = s.val()||0; });
   db.ref('.info/connected').on('value', s=>{ const el=$('#sync-stav'); el.className = s.val()?'ok':''; el.title = s.val()?'Připojeno':'Nepřipojeno'; if (s.val()) heartbeat(); });
-  root.on('value', s=>{ G = s.val() || {}; zmena(); });
+  root.on('value', s=>{ G = s.val() || {}; Sync.nacteno = true; zmena(); });
   Sync.update = (zmeny) => root.update(zmeny);
   Sync.odpojeni = (cesta) => root.child(cesta).onDisconnect().remove();
   Sync.reset = () => root.remove();
@@ -205,6 +206,7 @@ function vykresli(){
   // inventář
   $('#inventar').innerHTML = maUV() ? `<span class="predmet">🔦 UV lampa</span>` : '';
 
+  if (Sync.nacteno && JMENO && !G.startedAt) Sync.update({startedAt: now()});
   zkontrolujDvere();
   const pk = JSON.stringify([f, s, G.hints||{}]);
   if (panelId && panelId[0] !== '_' && pk !== klicPanelu) { klicPanelu = pk; obnovPanel(); }
@@ -275,6 +277,13 @@ document.addEventListener('click', e=>{
   const hs = e.target.closest && e.target.closest('#scena .hs');
   if (hs){ zvuk.klik(); otevriPanel(hs.dataset.id); }
 });
+
+function delkaHry(){
+  if (!G.startedAt) return '';
+  const ms = (G.finishedAt || now()) - G.startedAt;
+  const min = Math.max(0, Math.round(ms/60000)), h = Math.floor(min/60), m = min%60;
+  return (h ? h + ' h ' : '') + m + ' min';
+}
 
 // ===================== PANEL (detail předmětu) =====================
 let panelId = null;
@@ -427,6 +436,7 @@ async function obnovPanel(){
     // ----- POKLADNICE -----
     case 'truhla':
       if (f.chest) h = `<h2>Baronova truhla</h2><p>Na dně truhly leží obálky zapečetěné baronovou pečetí. Jedna z nich je pro tebe, ${esc(JMENO)}.</p>
+        ${G.finishedAt ? `<div class="odmena" style="text-align:center">⏱️ Sídlo jste otevřeli za <b>${esc(delkaHry())}</b></div>` : ''}
         ${SC.obalka().replace('<svg','<svg data-akce="obalka"')}<p class="mala" style="text-align:center">Klepni na obálku.</p><div id="obsah-obalky">${obsahObalky}</div>`;
       else h = `<h2>Baronova truhla</h2><p>Na víku jsou vyryty čtyři symboly:</p><div class="napis rytina" style="text-align:center;font-size:1.8rem">🕯 ★ ❄ 🔔</div>
         <p>Pod nimi je zámek se čtyřmi číslicemi.</p>${formular('Kód','cislo')}${napovedaHtml('truhla')}`;
@@ -459,7 +469,7 @@ async function akce(a, el){
     if (await overOdpoved(pid, v)){
       zvuk.ok();
       const z = {['solved/'+pid]: norm(v)};
-      if (pid==='truhla') z['flags/chest'] = true;
+      if (pid==='truhla'){ z['flags/chest'] = true; if (!G.finishedAt) z.finishedAt = now(); }
       Sync.update(z);
     } else {
       zvuk.spatne(); $('#chyba').textContent = 'Nic se nestalo…'; inp.select();
@@ -501,6 +511,7 @@ async function panelNalezeno(){
   h += p.length ? p.map(x=>`<div class="nalez"><b>${x.sym}</b><span>= <b style="font-size:1.2rem;color:var(--zlato)">${esc(x.d)}</b></span></div>`).join('')
        : `<p class="mala">Zatím nic. Prohledávejte sídlo!</p>`;
   const hr = hraci();
+  if (G.startedAt) h += `<p class="mala" style="margin-top:12px">⏱️ ${G.finishedAt ? 'Celkový čas' : 'Ve hře už'}: <b>${esc(delkaHry())}</b></p>`;
   h += `<h2 style="margin-top:18px">Kdo je kde</h2>` + hr.map(x=>`<div class="nalez"><span class="dot" style="background:${barvaHrace(x.id)};text-align:center">${esc(x.name.slice(0,1).toUpperCase())}</span><span>${esc(x.name)}${x.id===PID?' (ty)':''} – ${esc(MISTNOSTI[x.room]||'?')}</span></div>`).join('');
   $('#panel-obsah').innerHTML = h;
   document.body.classList.add('panel-on');
