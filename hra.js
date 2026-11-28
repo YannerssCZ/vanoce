@@ -5,8 +5,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 const params = new URLSearchParams(location.search);
-const MISTNOSTI = ['Vstupní síň','Knihovna','Pracovna','Pokladnice'];
+const MISTNOSTI = ['Vstupní síň','Ložnice','Knihovna','Kaple','Pracovna','Věž','Pokladnice'];
+const KRATCE    = ['Síň','Ložnice','Knihovna','Kaple','Pracovna','Věž','Poklad'];
 const BARVY_HRACU = ['#ffd23f','#ff8a65','#7fdbff','#b8f28c','#f7a8ff','#ffffff'];
+const NAP_CAS = 5*60*1000;   // po 5 minutách od prvního otevření uvidí celou nápovědu všichni
 
 // ===================== KRYPTO =====================
 const te = new TextEncoder(), td = new TextDecoder();
@@ -28,8 +30,8 @@ async function odmena(nazev){
 }
 
 // ===================== SYNCHRONIZACE =====================
-let G = {};               // sdílený stav hry
-let offset = 0;           // rozdíl hodin vůči serveru
+let G = {};
+let offset = 0;
 const now = () => Date.now() + offset;
 const posluchaci = [];
 const Sync = { mode:'?', update:null, odpojeni:null, nacteno:false };
@@ -76,16 +78,27 @@ function initFirebase(){
 }
 
 // ===================== HRÁČ =====================
-// V testovacím režimu (bez Firebase) má každá záložka vlastního hráče, aby šlo zkoušet ve dvou oknech.
+// V testovacím režimu (bez Firebase) má každá záložka vlastního hráče, aby šlo zkoušet ve více oknech.
 const MOJE = CFG.firebase ? localStorage : sessionStorage;
 let PID = MOJE.getItem('zs_pid');
 if (!PID){ PID = 'p' + Math.random().toString(36).slice(2,10); MOJE.setItem('zs_pid', PID); }
 let JMENO = MOJE.getItem('zs_jmeno') || '';
 let mistnost = +(MOJE.getItem('zs_mist_'+CFG.GAME_ID) || 0);
+// osobní kód z odkazu v SMS (…?h=KÓD) – určuje roli a otevírá vlastní obálku
+let TOKEN = params.get('h') || MOJE.getItem('zs_h') || '';
+let ROLE = null;
+const DITE = () => !!ROLE && ROLE.role === 'dite';
+
+async function urciRoli(){
+  if (!TOKEN) return;
+  const h = await sha('ZSH|'+norm(TOKEN));
+  const r = (CFG.HRACI||{})[h];
+  if (r){ ROLE = r; MOJE.setItem('zs_h', TOKEN); }
+}
 
 function heartbeat(){
-  if (!JMENO || !Sync.update) return;
-  Sync.update({ ['players/'+PID]: { name: JMENO, room: mistnost, seen: now() } });
+  if (!JMENO || !Sync.update || !ROLE) return;
+  Sync.update({ ['players/'+PID]: { name: JMENO, room: mistnost, seen: now(), role: ROLE.role } });
   Sync.odpojeni('players/'+PID);
 }
 function hraci(){
@@ -98,8 +111,11 @@ function barvaHrace(id){ let h=0; for (const c of id) h=(h*31+c.charCodeAt(0))>>
 // ===================== STAV =====================
 const F = () => G.flags || {};
 const SV = () => G.solved || {};
-const odemceno = i => i===0 || (i===1 && F().d1) || (i===2 && SV().dvere2) || (i===3 && F().d3);
-// UV lampa patří jednomu hráči. Když jeho telefon zmizí ze hry, lampa „leží v zásuvce“.
+function odemceno(i){
+  const f = F(), s = SV();
+  return [true, f.dL, f.d1, f.dK, f.d2 && s.dvere2, f.dV, f.d3][i] ? true : false;
+}
+// UV lampa patří jednomu dítěti. Když jeho telefon zmizí ze hry, lampa „leží v zásuvce“.
 const majitelUV = () => SV().suplik ? (G.uvOwner || null) : null;
 const maUV = () => !!SV().suplik && majitelUV() === PID;
 const lampaVolna = () => !!SV().suplik && !hraci().some(p=>p.id===majitelUV());
@@ -123,7 +139,7 @@ const zvuk = {
   bzuk(){ ton(330,.08,'sine',.06); }
 };
 
-function toast(txt){ const t=$('#toast'); t.textContent=txt; t.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('on'),2600); }
+function toast(txt){ const t=$('#toast'); t.textContent=txt; t.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('on'),3000); }
 
 // ===================== OBRAZOVKY =====================
 function obrazovka(id){ document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on', s.id===id)); }
@@ -151,12 +167,18 @@ function odpocet(){
 }
 
 function spust(){
-  if (!JMENO){
-    obrazovka('scr-uvod');
-    const inp = $('#jmeno');
-    const go = () => { const j = inp.value.trim(); if (!j){ inp.focus(); return; } JMENO = j.slice(0,16); MOJE.setItem('zs_jmeno', JMENO); zvuk.ok(); startHry(); };
-    $('#vstoupit').onclick = go; inp.onkeydown = e=>{ if (e.key==='Enter') go(); };
-  } else startHry();
+  obrazovka('scr-uvod');
+  if (!ROLE){
+    $('#vstup').innerHTML = `<p class="chyba" style="text-align:center">Tahle brána tě nepozná.<br>Otevři prosím odkaz přesně tak, jak ti přišel v SMS.</p>`;
+    return;
+  }
+  $('#role-txt').innerHTML = DITE()
+    ? `Jsi <b>dědic rodu Misterů</b>. Jen dědicové smějí nést kouzelnou lampu a otočit zámkem baronovy truhly.`
+    : `Jsi <b>strážkyně rodu Misterů</b>. Dědicům můžeš radit, držet tlačítka a luštit s nimi – ale lampu ani truhlu za ně neotevřeš.`;
+  if (JMENO){ startHry(); return; }
+  const inp = $('#jmeno');
+  const go = () => { const j = inp.value.trim(); if (!j){ inp.focus(); return; } JMENO = j.slice(0,16); MOJE.setItem('zs_jmeno', JMENO); zvuk.ok(); startHry(); };
+  $('#vstoupit').onclick = go; inp.onkeydown = e=>{ if (e.key==='Enter') go(); };
 }
 
 // ===================== HRA =====================
@@ -168,7 +190,7 @@ function startHry(){
   heartbeat(); setInterval(heartbeat, 6000);
   posluchaci.push(vykresli);
   vykresli();
-  $('#btn-nalezeno').onclick = panelNalezeno;
+  $('#btn-nalezeno').onclick = panelCas;
   if (Sync.mode==='lok'){ $('#sync-stav').className='lok'; $('#sync-stav').title='Testovací režim (bez Firebase)'; }
 }
 
@@ -184,49 +206,57 @@ let predchoziF = null, klicPanelu = '';
 function vykresli(){
   if (!$('#scr-hra').classList.contains('on')) return;
   const f = F(), s = SV();
-  // zvuk cvaknutí při otevření dveří (u všech hráčů)
   if (predchoziF){
-    for (const k of ['d1','d3','chest']) if (f[k] && !predchoziF[k]){ zvuk.cvak(); setTimeout(zvuk.ok, 250); toast(k==='chest' ? 'Truhla je otevřená!' : 'Cvak! Dveře se otevřely.'); }
-    if (s.dvere2 && !predchoziF._d2) { zvuk.cvak(); }
+    for (let i=1;i<MISTNOSTI.length;i++) if (odemceno(i) && !predchoziF['m'+i]){ zvuk.cvak(); setTimeout(zvuk.ok, 250); toast('Cvak! Otevřela se cesta: ' + MISTNOSTI[i]); }
+    if (f.chest && !predchoziF.chest){ zvuk.cvak(); setTimeout(zvuk.ok, 250); toast('Truhla je otevřená!'); }
+    if (f.d2 && !s.dvere2 && !predchoziF.d2) toast('Zelená a fialová září – ale zámek s kódem pořád drží.');
+    if (s.dvere2 && !f.d2 && !predchoziF._kod){ zvuk.cvak(); toast('Kód sedí! Ještě ale musí zazářit obě světla.'); }
   }
-  predchoziF = {...f, _d2: !!s.dvere2};
+  predchoziF = {chest: f.chest, d2: f.d2, _kod: !!s.dvere2};
+  for (let i=1;i<MISTNOSTI.length;i++) predchoziF['m'+i] = odemceno(i);
   if (!odemceno(mistnost)) mistnost = 0;
 
   // mapa
   const hr = hraci();
-  $('#mapa').innerHTML = MISTNOSTI.map((n,i)=>{
+  $('#mapa').innerHTML = KRATCE.map((n,i)=>{
     const tu = hr.filter(p=>p.room===i);
-    return `<div class="mchip ${odemceno(i)?'':'zamceno'} ${i===mistnost?'ja':''}" data-m="${i}">${odemceno(i)?esc(n):'🔒 '+(i+1)}
+    return `<div class="mchip ${odemceno(i)?'':'zamceno'} ${i===mistnost?'ja':''}" data-m="${i}">${odemceno(i)?esc(n):'🔒'}
       <div class="dots">${tu.map(p=>`<span class="dot" style="background:${barvaHrace(p.id)}" title="${esc(p.name)}">${esc((p.name||'?').slice(0,1).toUpperCase())}</span>`).join('')}</div></div>`;
   }).join('');
   document.querySelectorAll('.mchip').forEach(el=>el.onclick=()=>jdi(+el.dataset.m));
 
-  // scéna – překreslit jen když se změnilo něco viditelného (aby se nepřerušilo držení tlačítek)
   const k = JSON.stringify([mistnost, f, Object.keys(s).sort()]);
   if (k !== klicSceny){ klicSceny = k; $('#scena').innerHTML = SC.mistnosti[mistnost]({f, s}); $('#nazev-mistnosti').textContent = MISTNOSTI[mistnost]; obnovStiskle(); }
   svetla();
 
   // inventář
-  $('#inventar').innerHTML = maUV() ? `<button class="predmet" id="btn-lampa">🔦 UV lampa</button>` : '';
+  let inv = '';
+  if (maUV()) inv += `<button class="predmet" id="btn-lampa">🔦 UV lampa</button>`;
+  if (f.chest) inv += `<button class="predmet" id="btn-obalka">✉️ Obálka</button>`;
+  $('#inventar').innerHTML = inv;
   if ($('#btn-lampa')) $('#btn-lampa').onclick = ()=>otevriPanel('_lampa');
+  if ($('#btn-obalka')) $('#btn-obalka').onclick = ()=>otevriPanel('truhla');
 
   if (Sync.nacteno && JMENO && !G.startedAt) Sync.update({startedAt: now()});
   zkontrolujDvere();
-  const pk = JSON.stringify([f, s, G.hints||{}, G.uvOwner||'', panelId==='_lampa'||panelId==='suplik' ? hraci().map(p=>p.id+p.room) : 0]);
+  const pk = JSON.stringify([f, s, G.hs||{}, G.hk||{}, G.uvOwner||'', panelId==='_lampa'||panelId==='suplik' ? hraci().map(p=>p.id+p.room) : 0]);
   if (panelId && (panelId[0] !== '_' || panelId==='_lampa') && pk !== klicPanelu) { klicPanelu = pk; obnovPanel(); }
 }
 
 // ---------- tlačítka držená současně ----------
-const BTN_DVERE = { yellow:'d1', red:'d1', blue:'d3', green:'d3' };
-const DVERE = { d1:['yellow','red'], d3:['blue','green'] };
+// Každé dveře mají dvě světla. Každé tlačítko musí držet jiný hráč.
+const DVERE = { dL:['yellow','blue'], d1:['red','white'], dK:['green','red'], d2:['green','purple'], dV:['orange','white'], d3:['blue','silver'] };
 const drzim = new Map();          // pointerId -> barva
 const mojeDrzene = new Set();
 let obnovaDrzeni = null;
 
-function aktivni(btn){
+function drzitele(btn){
   const h = (G.held||{})[btn] || {}, t = now();
-  return Object.values(h).some(ts => t - ts < 9000);
+  return Object.entries(h).filter(([,ts]) => t - ts < 9000).map(([pid])=>pid);
 }
+const aktivni = btn => drzitele(btn).length > 0;
+function dvaRuzni(a, b){ const A = drzitele(a), Bh = drzitele(b); return A.some(x=>Bh.some(y=>y!==x)); }
+
 function nastavDrzeni(btn, ano){
   if (ano){ mojeDrzene.add(btn); Sync.update({['held/'+btn+'/'+PID]: now()}); Sync.odpojeni('held/'+btn+'/'+PID); }
   else { mojeDrzene.delete(btn); Sync.update({['held/'+btn+'/'+PID]: null}); }
@@ -239,19 +269,22 @@ function obnovStiskle(){ document.querySelectorAll('.hold').forEach(el=>el.class
 function svetla(){
   const f = F();
   document.querySelectorAll('.svetlo').forEach(el=>{
-    const b = el.id.slice(3);
-    const on = aktivni(b) || f[BTN_DVERE[b]];
+    const on = aktivni(el.dataset.btn) || f[el.dataset.dvere];
     el.classList.toggle('on', !!on);
     el.setAttribute('fill', on ? el.dataset.barva : '#3a3a3a');
   });
 }
-let kontrolaT = null;
+const kontrolaT = {};
+let varovano = 0;
 function zkontrolujDvere(){
   const f = F();
-  for (const [d, btns] of Object.entries(DVERE)){
+  for (const [d, [a,b]] of Object.entries(DVERE)){
     if (f[d]) continue;
-    if (btns.every(aktivni)){
-      if (!kontrolaT) kontrolaT = setTimeout(()=>{ kontrolaT=null; if (!F()[d] && btns.every(aktivni)) Sync.update({['flags/'+d]: true}); }, 500);
+    if (dvaRuzni(a,b)){
+      if (!kontrolaT[d]) kontrolaT[d] = setTimeout(()=>{ kontrolaT[d]=null; if (!F()[d] && dvaRuzni(a,b)) Sync.update({['flags/'+d]: true}); }, 500);
+    } else if (mojeDrzene.has(a) && mojeDrzene.has(b) && Date.now() - varovano > 8000){
+      varovano = Date.now();
+      toast('Obě světla září, ale zámek nepovolil. Každé tlačítko musí držet někdo jiný.');
     }
   }
 }
@@ -288,54 +321,116 @@ function delkaHry(){
   const min = Math.max(0, Math.round(ms/60000)), h = Math.floor(min/60), m = min%60;
   return (h ? h + ' h ' : '') + m + ' min';
 }
+const mmss = ms => { const sec = Math.ceil(Math.max(0,ms)/1000); return Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0'); };
+
+// ===================== NÁPOVĚDY (4 kousky) =====================
+// Kousek 1 a 2 mají děti (každé svůj), 3 a 4 jsou jen v celé nápovědě.
+// Prvních 5 minut po prvním otevření si může dítě vzít jen svůj kousek, pak vidí celou nápovědu všichni.
+const NAPOVEDY = {
+  komoda:   ['Vezměte do ruky lopatu.', 'Kopejte na zahradě.', 'Co po kopání zůstane v zemi?', 'Není to hlína – je to prázdné místo.'],
+  modra:    ['Je ze skla.', 'Najdete ji ve sklepě u vína.', '…i ve spíži a v lékárničce.', 'Má hrdlo a zátku.'],
+  portret:  ['Vzpomeňte na dopis v kabátu.', 'Baronově tváři se nemá věřit.', 'Obraz se dá odklopit.', 'Podívejte se, co je za ním.'],
+  pismena:  ['Hledejte místo, kde je spousta času.', 'Čtyři písmena = čtyři hodiny.', 'Dívejte se jen na krátkou ručičku.', 'Počítejte 1 = A, 2 = B…'],
+  stolek:   ['Hlídá, co je za dveřmi.', 'Bez klíče nic neprozradí.', 'Visí na truhle i na dveřích.', 'Odemyká se klíčem.'],
+  suplik:   ['Zhasněte světlo.', 'Čím víc jí je…', '…tím hůř vidíte.', 'Přichází každý večer.'],
+  police:   ['Dopis na stole je zašifrovaný.', 'Každé písmeno je posunuté.', 'O kolik, to prozradí glóbus.', 'Abeceda v ložnici to ukáže celé.'],
+  dopis:    ['Kolik bylo tří králů?', 'Tolik kroků zpátky v abecedě.', 'D → A, E → B…', 'Podívejte se na vyšívanou abecedu v ložnici.'],
+  dvere2:   ['Začněte řádkem 6417.', 'Ty číslice v kódu vůbec nejsou.', 'Pak porovnejte řádky 1384 a 2736.', 'Hledejte číslici správně i na správném místě.'],
+  svice:    ['Pozor, chyták!', 'Co se stane se svící, která hoří celou noc?', 'Sfouknutá svíce nedohoří.', 'Ráno zbydou jen ty sfouknuté.'],
+  hodiny:   ['Jen krátká ručička.', 'Hodinová, ne minutová.', '8 hodin = 8. písmeno.', 'A = 1, B = 2…'],
+  krabicka: ['Římská čísla jsou pod hodinami.', '8 + 12 není 44.', 'Baron pracoval v noci.', 'Osm večer je 20:00.'],
+  kalendar: ['Baron to píše 1. ledna.', 'Předevčírem byl 30. prosinec.', 'Narozeniny měl mezi předevčírem a dneškem.', 'Letos mu bude 19, příští rok 20.'],
+  vez:      ['Ve věži je ho hodně.', 'V knihovně se vyžaduje.', 'Zmizí, jakmile promluvíte.', 'Opak hluku.'],
+  vahy:     ['Začněte prstenem 💍.', 'Kolik mincí váží koruna 👑?', 'Měsíce 🌙 jsou na misce dva.', '💍 = 3, 👑 = 8.'],
+  truhla:   ['Každý symbol jste někde viděli s číslicí.', 'Pořadí je podle víka truhly.', 'Něco je vidět jen ve správném světle.', 'Hvězda je na zadní straně portrétu.'],
+  dvere_dL: ['Nad dveřmi svítí žlutá a modrá.', 'Obě tlačítka najdete tady v síni.', 'Jeden člověk nesmí držet obě.', 'Žluté je v komodě, modré v modré skříňce.'],
+  dvere_d1: ['Nad dveřmi svítí červená a bílá.', 'Červené je tady v síni.', 'Bílé je v ložnici.', 'Jeden zůstane v síni, druhý jde do ložnice – a držte naráz.'],
+  dvere_dK: ['Zelená a červená.', 'Zelené je tady v knihovně.', 'Červené už znáte ze síně.', 'Někdo se musí vrátit do síně.'],
+  dvere_dV: ['Oranžová a bílá.', 'Oranžové je tady v pracovně.', 'Bílé je daleko – v ložnici.', 'Jeden musí doběhnout až do ložnice.'],
+  dvere_d3: ['Kde jste viděli modré tlačítko?', 'A kde stříbrné?', 'Jeden člověk nemůže být na dvou místech.', 'Modré je v síni, stříbrné ve věži.']
+};
+const zapsanyStart = new Map();
+function napovedaHtml(id){
+  const kusy = NAPOVEDY[id]; if (!kusy) return '';
+  let start = (G.hs||{})[id];
+  if (!start){
+    // první otevření: čas zapíšeme až po vykreslení (zápis vyvolá překreslení panelu)
+    if (!zapsanyStart.has(id)){ zapsanyStart.set(id, now()); setTimeout(()=>Sync.update({['hs/'+id]: zapsanyStart.get(id)}), 0); }
+    start = zapsanyStart.get(id);
+  }
+  const konec = start + NAP_CAS;
+  if (now() >= konec) return `<div class="napoveda">💡 <b>Nápověda</b><ol>${kusy.map(k=>`<li>${esc(k)}</li>`).join('')}</ol></div>`;
+  const odpocet = `<span class="nap-odpocet" data-do="${konec}">${mmss(konec-now())}</span>`;
+  if (!DITE()) return `<div class="napoveda mala">💡 Celá nápověda se odemkne za ${odpocet}.</div>`;
+  const muj = ROLE.kus;
+  if ((((G.hk||{})[id])||{})[muj]) return `<div class="napoveda">💡 Tvůj kousek: <b>${esc(kusy[muj])}</b><br><span class="mala">Celá nápověda za ${odpocet}.</span></div>`;
+  return `<button class="btn-2" data-akce="napoveda">💡 Můj kousek nápovědy</button><div class="mala" style="text-align:center;margin-top:4px">Celá nápověda za ${odpocet}.</div>`;
+}
+function tikNapovedy(){
+  let obnovit = false;
+  document.querySelectorAll('.nap-odpocet').forEach(el=>{
+    const z = +el.dataset.do - now();
+    if (z <= 0) obnovit = true; else el.textContent = mmss(z);
+  });
+  if (obnovit && panelId){ klicPanelu = ''; obnovPanel(); }
+}
+setInterval(tikNapovedy, 1000);
+
+// ===================== PŘÍBĚHY (věci, které jen zdrží) =====================
+const PRIBEHY = {
+  x_lustr: ['Benátský lustr', 'Baron ho prý vyměnil za tři vozy hanáckého obilí. Každý večer ho zapaloval sluha Kuba dlouhou tyčí s doutnajícím knotem. Kuba se bál výšek a dvakrát přitom baronovi zapálil paruku.'],
+  x_obraz: ['Obraz krajiny', 'Obraz namaloval roku 1630 malíř Hvězdoslav. Zachycuje okolí sídla: zlatá pole Hané, v dálce věž kostela a kopec Kosíř. Hvězdoslav maloval jen v noci, a proto je na obraze měsíc – přestože je tam poledne.'],
+  x_postel: ['Postel s nebesy', 'Baronova postel. Pod matrací se našla jen jedna věc: ponožka. Tu druhou baron hledal celý život.'],
+  x_skrin: ['Šatní skříň', 'Visí v ní čtyři stejné černé kabáty a jeden hanácký kroj. V něm baron každý rok tančil na dožínkách. Prý velmi špatně, ale s velkým nadšením.'],
+  x_svicen: ['Mosazný svícen', 'Baron v knihovně nikdy nesvítil jinak než svíčkou. Tvrdil, že se při ní knihy čtou dvakrát rychleji. Nikdo to nikdy neověřil.'],
+  x_vitraz: ['Vitráž', 'Červená, modrá, žlutá a zelená – baronovy oblíbené barvy. Za slunečných dnů vrhala vitráž na podlahu duhu a baron si v ní rád zdříml.'],
+  x_socha: ['Socha svatého Floriána', 'Ochránce před ohněm. Baron ji nechal postavit hned poté, co mu sluha Kuba podruhé zapálil paruku.'],
+  x_lavice: ['Dubová lavice', 'Do opěradla je vyřezáno: „Tady jsem usnul při kázání – J. M., 1712.“ Rod Misterů měl spaní zřejmě v krvi.'],
+  x_vyhled: ['Výhled z věže', 'Odsud je vidět celá Haná – pole, vesnice a v dálce světla Olomouce. Za jasných nocí tu baron počítal hvězdy. Došel do 4 711 a usnul.'],
+  x_krkavec: ['Krkavec Hubert', 'Na věži bydlí odjakživa. Baron tvrdil, že Hubert umí mluvit. Za celý život ale Hubert řekl jen „krá“.'],
+  x_dalekohled: ['Dalekohled', 'Přiložíš oko a uvidíš… vlastní obrovskou řasu. Dalekohled je obrácený. Baron to tak nechal schválně, aby mu nikdo nekoukal z věže do kuchyně.'],
+  x_schody: ['Točité schody', 'Do věže vede přesně 97 schodů. Baron je každé ráno počítal – a každé ráno mu vyšlo jiné číslo.'],
+  x_svicny: ['Zlaté svícny', 'Svíce v nich hoří bez přestání od chvíle, kdy baron odjel. Nikdo neví, kdo je mění.'],
+  x_mince: ['Hromádky mincí', 'Zlaté mince! …Ne, počkat. Jsou to čokoládové mince ve zlatém staniolu. Baron měl smysl pro humor. Pravý poklad je v truhle.']
+};
 
 // ===================== PANEL (detail předmětu) =====================
 let panelId = null;
-const NAPOVEDY = {
-  komoda: 'Představte si, že kopete lopatou na zahradě.',
-  modra: 'Najdete ji ve sklepě u vína, ve spíži i v lékárničce.',
-  portret: 'Baron v dopise píše, že jeho tváři se nemá věřit. Co je za ní?',
-  pismena: 'Čtyři písmena… Kde v sídle je spousta času? Až to místo najdete, počítejte: 1 = A, 2 = B…',
-  suplik: 'Zhasněte světlo. Čím je toho víc, tím hůř vidíte.',
-  police: 'Dopis na stole je zašifrovaný – každé písmeno je posunuté. Kolik kroků zpátky? To prozradí glóbus.',
-  dopis: 'Kolik bylo mudrců (tří králů)? O tolik písmen v abecedě se u každého písmene vraťte: D → A.',
-  dvere2: 'Začněte řádkem 6417 – ty číslice v kódu vůbec nejsou. Pak porovnejte řádky 1384 a 2736.',
-  hodiny: 'Dívejte se jen na krátkou (hodinovou) ručičku. 8 hodin = 8. písmeno abecedy.',
-  krabicka: 'Římská čísla najdete pod hodinami na zdi. 8 + 12 není 44 – ale co když je večer? Osm večer je 20:00…',
-  dvere3: 'Kde jste viděli modré a zelené tlačítko? Jeden člověk nemůže být na dvou místech zároveň…',
-  vahy: 'Začněte prstenem 💍 – kolik mincí váží? Pak spočítejte korunu 👑. Nakonec měsíc 🌙 (jsou dva!).',
-  truhla: 'Každý symbol jste už někde v sídle viděli i s číslicí. Vraťte se na ta místa – a nezapomeňte, že něco je vidět jen ve správném světle.'
-};
-
 let sviti = false;
 function otevriPanel(id){ panelId = id; klicPanelu = ''; sviti = false; obnovPanel(); document.body.classList.add('panel-on'); }
 function zavriPanel(){ panelId = null; document.body.classList.remove('panel-on'); }
 $('#panel-bg').onclick = zavriPanel; $('#panel-zavrit').onclick = zavriPanel;
 
-function napovedaHtml(id){
-  if (!NAPOVEDY[id]) return '';
-  if ((G.hints||{})[id]) return `<div class="napoveda">💡 ${esc(NAPOVEDY[id])}</div>`;
-  return `<button class="btn-2" data-akce="napoveda">💡 Nápověda</button>`;
-}
 function formular(placeholder, typ){
   return `<input id="odp" ${typ==='cislo'?'inputmode="numeric"':''} autocomplete="off" autocapitalize="off" placeholder="${placeholder}">
     <div class="chyba" id="chyba"></div><div class="chyba" id="zamek-info"></div><button class="btn-hl" data-akce="zkusit">Zkusit</button>`;
 }
+const BARVA_TXT = { yellow:['žluté','var(--zluta)'], red:['červené','#ff6b5e'], blue:['modré','var(--modra)'], white:['bílé','#f2f2f2'],
+  green:['zelené','var(--zelena)'], purple:['fialové','#c58bff'], orange:['oranžové','#ffab5e'], silver:['stříbrné','#c8d2dc'] };
+const barva = b => `<b style="color:${BARVA_TXT[b][1]}">${BARVA_TXT[b][0]}</b>`;
+// panel pro dveře se dvěma světly
+function dverePanel(d, nazev, cil, popis, rytina){
+  const [a,b] = DVERE[d];
+  if (odemceno(cil)) return `<h2>${nazev}</h2><p>Dveře jsou otevřené.</p><button class="btn-hl" data-akce="jdi" data-m="${cil}">Projít: ${MISTNOSTI[cil]} ➜</button>`;
+  return `<h2>${nazev}</h2><p>${popis} Nad dveřmi jsou dvě světýlka – ${barva(a)} a ${barva(b)}.</p>
+    <div class="napis rytina">${rytina}</div>${napovedaHtml('dvere_'+d)}`;
+}
 
-// ---------- časový zámek po špatném pokusu (sdílený pro všechny hráče) ----------
-const ZAMKY = { krabicka: true, truhla: true };
-function zamekZbyva(pid){ const l = (G.locks||{})[pid]; return l ? Math.max(0, (l.until||0) - now()) : 0; }
+// ---------- časový zámek po špatném pokusu (platí jen pro toho, kdo se spletl) ----------
+const ZAMKY = { krabicka: true, truhla: true, svice: true };
+function zamekZbyva(pid){ const l = ((G.locks||{})[pid]||{})[PID]; return l ? Math.max(0, (l.until||0) - now()) : 0; }
 function tikZamku(){
   const el = $('#zamek-info'), btn = document.querySelector('#panel-obsah [data-akce="zkusit"]');
   if (!el || !btn) return;
   const pid = RESENI[panelId], z = pid && ZAMKY[pid] ? zamekZbyva(pid) : 0;
   if (z > 0){
-    const sec = Math.ceil(z/1000);
-    el.textContent = '🔒 Zámek se po špatném pokusu zasekl. Další pokus za ' + Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0');
+    el.textContent = '🔒 Zámek se po tvém špatném pokusu zasekl. Další pokus za ' + mmss(z);
     btn.disabled = true; btn.style.opacity = .45;
   } else { el.textContent = ''; btn.disabled = false; btn.style.opacity = ''; }
 }
 setInterval(tikZamku, 1000);
+
+const MLADI = 'Kouzelná lampa váží tolik, kolik toho její nositel v životě zažil a pochopil. Pro tak moudrou hlavu je neunesitelná – zvednout ji dokáže jen někdo z mladých dědiců.';
 
 async function obnovPanel(){
   const id = panelId, f = F(), s = SV();
@@ -343,26 +438,26 @@ async function obnovPanel(){
   let h = '';
   switch(id){
     case '_lampa': {
-      const tu = hraci().filter(p=>p.id!==PID && p.room===mistnost);
-      h = `<h2>🔦 UV lampa</h2><p>Malá lampa, která ukazuje neviditelný inkoust. Svítit s ní může jen ten, kdo ji drží.</p>`;
+      const tu = hraci().filter(p=>p.id!==PID && p.room===mistnost && p.role==='dite');
+      h = `<h2>🔦 UV lampa</h2><p>Malá kouzelná lampa, která ukazuje neviditelný inkoust. Svítit s ní může jen ten, kdo ji drží.</p>`;
       if (!maUV()) h += `<p class="mala">Lampu už nemáš.</p>`;
-      else if (tu.length) h += `<p>Předat lampu hráči v této místnosti:</p>` + tu.map(p=>`<button class="btn-2" data-akce="predat" data-pid="${esc(p.id)}">Předat – ${esc(p.name)}</button>`).join('');
-      else h += `<p class="mala">Lampu můžeš předat jen někomu, kdo je ve stejné místnosti jako ty.</p>`;
+      else if (tu.length) h += `<p>Předat lampu jinému dědici v této místnosti:</p>` + tu.map(p=>`<button class="btn-2" data-akce="predat" data-pid="${esc(p.id)}">Předat – ${esc(p.name)}</button>`).join('');
+      else h += `<p class="mala">Lampu můžeš předat jen jinému dědici, který je ve stejné místnosti jako ty.</p>`;
       break;
     }
     // ----- SÍŇ -----
     case 'kabat':
       h = `<h2>Kabát na věšáku</h2><p>V kapse kabátu je složený dopis:</p>
-        <div class="napis">Vítejte v mém sídle.<br><br>Každé dveře tu mají svá světla a každé světlo své tlačítko.
-        Tlačítko ale nemusí svítit tam, kde ho mačkáte. A pozor – zámek povolí jen tehdy, když všechna jeho světla září <b>naráz</b>.<br><br>
-        Mé tváři nevěřte. Skrývá víc, než se zdá.<br><br>— Baron Z.</div>`;
+        <div class="napis">Vítejte v mém sídle, milí dědicové.<br><br>Každé dveře tu mají dvě světla a každé světlo své tlačítko.
+        Tlačítko ale nemusí být tam, kde svítí jeho světlo. Zámek povolí jen tehdy, když obě světla září <b>naráz</b> – a každé tlačítko drží <b>jiná ruka jiného člověka</b>.<br><br>
+        Mé tváři nevěřte. Skrývá víc, než se zdá.<br><br>— Baron Mistera z Hané</div>`;
       break;
     case 'portret':
       if (!f.portret){
-        h = `<h2>Portrét barona</h2><p>Baron Zimoslav přísně shlíží z pozlaceného rámu. Obraz visí trochu nakřivo.</p>
+        h = `<h2>Portrét barona</h2><p>Baron Mistera přísně shlíží z pozlaceného rámu. Obraz visí trochu nakřivo.</p>
           <button class="btn-hl" data-akce="zaObraz">Podívat se za obraz</button>${napovedaHtml('portret')}`;
       } else {
-        h = `<h2>Portrét barona</h2><p>Obraz je odklopený. Ve zdi za ním je výklenek s <b style="color:#ff6b5e">červeným tlačítkem</b>.</p>`;
+        h = `<h2>Portrét barona</h2><p>Obraz je odklopený. Ve zdi za ním je výklenek s ${barva('red')} tlačítkem.</p>`;
         if (maUV() && sviti){ const r = await odmena('star'); h += `<div class="odmena">${esc(r?r.text:'')}</div>`; }
         else if (maUV()) h += `<button class="btn-hl" data-akce="uv">🔦 Posvítit UV lampou na zadní stranu plátna</button>`;
         else h += `<p class="mala">Zadní strana plátna je prázdná… nebo se to jen zdá?</p>`;
@@ -370,13 +465,13 @@ async function obnovPanel(){
       break;
     case 'komoda':
       h = `<h2>Stará komoda</h2>`;
-      if (s.komoda) h += `<p>Horní zásuvka je otevřená. Bylo v ní <b style="color:var(--zluta)">žluté tlačítko</b> – teď je na komodě.</p>`;
+      if (s.komoda) h += `<p>Horní zásuvka je otevřená. Bylo v ní ${barva('yellow')} tlačítko – teď je na komodě.</p>`;
       else h += `<p>Horní zásuvka nemá klíčovou dírku, jen mosaznou destičku s nápisem:</p>
         <div class="napis rytina">Čím víc z ní odebereš, tím je větší.</div>${formular('Odpověď…')}${napovedaHtml('komoda')}`;
       break;
     case 'modra':
       h = `<h2>Modrá skříňka</h2>`;
-      if (s.modra) h += `<p>Dvířka jsou otevřená. Uvnitř bylo <b style="color:var(--modra)">modré tlačítko</b>.</p>`;
+      if (s.modra) h += `<p>Dvířka jsou otevřená. Uvnitř bylo ${barva('blue')} tlačítko.</p>`;
       else h += `<p>Na dvířkách je namalováno:</p><div class="napis">Mám hrdlo, ale nemám hlavu.<br>Mám břicho, ale nemám nohy.<br>Místo klobouku nosím zátku.</div>
         ${formular('Co jsem?')}${napovedaHtml('modra')}`;
       break;
@@ -386,11 +481,27 @@ async function obnovPanel(){
       else h += `<p>Zámek má čtyři kolečka s písmeny. Pod ním je vyryto:</p><div class="napis rytina">Čas vám to poví.</div>
         ${formular('Čtyři písmena')}${napovedaHtml('pismena')}`;
       break;
-    case 'dvere1':
-      if (f.d1) h = `<h2>Dveře do knihovny</h2><p>Dveře jsou odemčené.</p><button class="btn-hl" data-akce="jdi" data-m="1">Projít do knihovny ➜</button>`;
-      else h = `<h2>Těžké dubové dveře</h2><p>Klika nepovolí. Nad dveřmi jsou dvě světýlka – <b style="color:var(--zluta)">žluté</b> a <b style="color:#ff6b5e">červené</b>.
-        Pod nimi je vyryto:</p><div class="napis rytina">Obě světla, jeden okamžik.</div>`;
+    case 'dvere_dL':
+      h = dverePanel('dL', 'Levé dveře', 1, 'Nízké dveře z tmavého dřeva.', 'Kdo chce spát, musí nejdřív bdít.');
       break;
+    case 'dvere_d1':
+      h = dverePanel('d1', 'Pravé dveře', 2, 'Těžké dubové dveře. Zpoza nich je cítit vůně starých knih.', 'Obě světla, jeden okamžik.');
+      break;
+    // ----- LOŽNICE -----
+    case 'stolek':
+      h = `<h2>Noční stolek</h2>`;
+      if (s.stolek) h += `<p>Šuplík je otevřený. Leželo v něm ${barva('white')} tlačítko.</p>`;
+      else h += `<p>Šuplík nočního stolku nejde otevřít. Do dřeva je vyřezáno:</p>
+        <div class="napis rytina">Všechna tajemství, co znám, jsou u mě jako v sejfu.<br>Mám jazyk, a přesto nepromluvím.</div>${formular('Co jsem?')}${napovedaHtml('stolek')}`;
+      break;
+    case 'abeceda': {
+      const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      const radek = (od, do_) => `<tr><td>${A.slice(od,do_).split('').join(' ')}</td></tr><tr><td style="color:#8fc3ff">${A.slice(od,do_).split('').map(c=>A[(A.indexOf(c)+23)%26]).join(' ')}</td></tr>`;
+      h = `<h2>Vyšívaná abeceda</h2><p>Na plátně je červenou nití vyšitá abeceda a pod každým písmenem modrou nití jiné:</p>
+        <div class="napis rytina" style="text-align:center"><table class="abc">${radek(0,13)}${radek(13,26)}</table>
+        Pro mé dědice, aby se v mých dopisech vyznali. — M.</div>`;
+      break;
+    }
     // ----- KNIHOVNA -----
     case 'globus':
       h = `<h2>Glóbus</h2><p>Na mosazném podstavci je vyryto:</p><div class="napis rytina">Za hvězdou putovali mudrci z Východu.<br>Kolik jich bylo, o tolik písmen se vrať.</div>`;
@@ -404,8 +515,9 @@ async function obnovPanel(){
       if (s.suplik){
         const maj = hraci().find(p=>p.id===majitelUV());
         if (maUV()) h += `<p>V zásuvce ležela malá <b>UV lampa</b> – ta, co ukazuje neviditelný inkoust. Máš ji u sebe (🔦 dole).</p>`;
-        else if (maj) h += `<p>Zásuvka je prázdná. UV lampu si vzal(a) <b>${esc(maj.name)}</b>.</p>`;
-        else h += `<p>V zásuvce leží malá <b>UV lampa</b>.</p><button class="btn-hl" data-akce="vzitLampu">🔦 Vzít lampu</button>`;
+        else if (maj) h += `<p>Zásuvka je prázdná. UV lampu nese <b>${esc(maj.name)}</b>.</p>`;
+        else if (DITE()) h += `<p>V zásuvce leží malá kouzelná <b>UV lampa</b>.</p><button class="btn-hl" data-akce="vzitLampu">🔦 Vzít lampu</button>`;
+        else h += `<p>V zásuvce leží malá kouzelná <b>UV lampa</b>. Zkusíš ji zvednout – a nejde to.</p><div class="napis">${MLADI}</div><p class="mala">Zavolej sem někoho z dědiců. Lampa tu na něj počká.</p>`;
       }
       else h += `<p>Na zámku zásuvky je vyryto:</p><div class="napis rytina">Čím víc mě je, tím méně vidíš.</div>${formular('Odpověď…')}${napovedaHtml('suplik')}`;
       break;
@@ -415,9 +527,14 @@ async function obnovPanel(){
       else h += `<p>Police až ke stropu. Stovky knih – romány, slovníky, kuchařky, básně, cestopisy, encyklopedie…</p>
         <p>Za kterou knihu sáhnete?</p>${formular('Název knihy / druh knihy')}${napovedaHtml('police')}`;
       break;
-    case 'dvere2':
-      if (s.dvere2) h = `<h2>Dveře do pracovny</h2><p>Zámek povolil.</p><button class="btn-hl" data-akce="jdi" data-m="2">Projít do pracovny ➜</button>`;
-      else h = `<h2>Dveře s číselným zámkem</h2><p>Někdo už tu zkoušel kódy a do dřeva si vyryl poznámky:</p>
+    case 'dvere_dK':
+      h = dverePanel('dK', 'Gotické dveře', 3, 'Úzké dveře s lomeným obloukem. Zpoza nich je cítit kadidlo.', 'Kdo se chce modlit, ať se nejdřív vrátí.');
+      break;
+    case 'dvere_d2': {
+      const [a,b] = DVERE.d2;
+      if (odemceno(4)){ h = `<h2>Dveře do pracovny</h2><p>Zámek povolil a světla září.</p><button class="btn-hl" data-akce="jdi" data-m="4">Projít: Pracovna ➜</button>`; break; }
+      h = `<h2>Dveře s číselným zámkem</h2><p>Nad dveřmi jsou dvě světýlka – ${barva(a)} a ${barva(b)} ${f.d2?'(už svítí ✔)':''}. A k tomu číselný zámek ${s.dvere2?'(kód už sedí ✔)':''}.</p>`;
+      if (!s.dvere2) h += `<p>Někdo už tu zkoušel kódy a do dřeva si vyryl poznámky:</p>
         <div class="napis rytina"><table class="tabulka">
           <tr><td>6417</td><td>nic nesedí</td></tr>
           <tr><td>6315</td><td>jedna číslice správně, ale na špatném místě</td></tr>
@@ -425,6 +542,20 @@ async function obnovPanel(){
           <tr><td>1384</td><td>jedna číslice správně a na správném místě</td></tr>
           <tr><td>2736</td><td>jedna číslice správně a na správném místě</td></tr>
         </table>Číslice se v kódu neopakují.</div>${formular('Kód','cislo')}${napovedaHtml('dvere2')}`;
+      else h += `<div class="napis rytina">Kód nestačí. Obě světla, jeden okamžik.</div>`;
+      break;
+    }
+    // ----- KAPLE -----
+    case 'svice':
+      h = `<h2>Oltář</h2>`;
+      if (s.svice) h += `<p>Pod oltářním plátnem se odklopila dvířka. Je za nimi ${barva('purple')} tlačítko.</p>`;
+      else h += `<p>Na oltáři hoří svíce. Do kamene pod nimi je vytesáno:</p>
+        <div class="napis rytina">Na oltáři hořelo devět svící. Průvan jich sfoukl čtyři, ostatní hořely dál, až do rána.<br><br>Kolik svící zbylo ráno na oltáři?</div>
+        ${formular('Počet svící','cislo')}${napovedaHtml('svice')}`;
+      break;
+    case 'knizka':
+      h = `<h2>Modlitební knížka</h2><p>Na pultíku leží stará knížka. Na první stránce je baronovou rukou připsáno:</p>
+        <div class="napis">Vstával jsem, když se stmívalo, a uléhal s prvním kuropěním.<br>Mé hodiny nikdy neznaly poledne – jen půlnoc.</div>`;
       break;
     // ----- PRACOVNA -----
     case 'hodiny':
@@ -432,12 +563,18 @@ async function obnovPanel(){
         ${[[8,'I'],[12,'II'],[1,'III'],[4,'IV']].map(([x,t])=>SC.hodiny(x,t)).join('')}</div>
         <div class="napis rytina">Malá ručička ví víc než velká.<br>Jedna je A.</div>${napovedaHtml('hodiny')}`;
       break;
+    case 'kalendar':
+      h = `<h2>Trhací kalendář</h2>`;
+      if (s.kalendar) h += `<p>Za kalendářem byla ve zdi skrýš s ${barva('orange')} tlačítkem.</p>`;
+      else h += `<p>Kalendář ukazuje <b>1. ledna</b>. Na okraji je připsáno:</p>
+        <div class="napis">Předevčírem mi bylo 17.<br>Příští rok mi bude 20.<br><br>Kdy mám narozeniny?</div>${formular('Datum')}${napovedaHtml('kalendar')}`;
+      break;
     case 'okno':
       h = `<h2>Okno</h2><p>Venku tiše sněží. Na zamlženém skle je někdo prstem napsal:</p><div class="napis">Kdo chce poklad, nesmí být sám.</div>`;
       break;
     case 'denik':
       h = `<h2>Baronův deník</h2><p>Poslední zápis:</p><div class="napis">Pokladnici jsem zamkl tak, jak to ještě nikdo neudělal.
-        Modrá hlídá vstup, zelená hlídá moudrost. Až zazáří obě v jediném okamžiku, dveře se otevřou.<br><br>
+        Modrá hlídá vstup, stříbrná hlídá nebe. Až zazáří obě v jediném okamžiku, dveře se otevřou.<br><br>
         Škoda jen, že člověk nemůže být na dvou místech zároveň.</div>`;
       break;
     case 'krabicka':
@@ -448,18 +585,33 @@ async function obnovPanel(){
         <div class="napis rytina radky">I + II = 44<br>I + III = 33<br>IV − III = ?</div>
         ${formular('Číslice','cislo')}${napovedaHtml('krabicka')}`;
       break;
-    case 'dvere3':
-      if (f.d3) h = `<h2>Dveře do pokladnice</h2><p>Okované dveře jsou otevřené. Zevnitř je cítit vůni vosku a staré dřevo.</p><button class="btn-hl" data-akce="jdi" data-m="3">Vstoupit do pokladnice ➜</button>`;
-      else h = `<h2>Okované dveře</h2><p>Žádná klika, žádná klíčová dírka. Nad dveřmi jsou dvě světýlka – <b style="color:var(--modra)">modré</b> a <b style="color:var(--zelena)">zelené</b>.</p>
-        <div class="napis rytina">Kdo přijde sám, zůstane stát přede dveřmi.</div>${napovedaHtml('dvere3')}`;
+    case 'dvere_dV':
+      h = dverePanel('dV', 'Dveře na schodiště', 5, 'Úzké dveře, za nimi točité schody nahoru.', 'Kdo chce ke hvězdám, musí se vrátit k posteli.');
+      break;
+    case 'dvere_d3':
+      h = dverePanel('d3', 'Okované dveře', 6, 'Žádná klika, žádná klíčová dírka.', 'Kdo přijde sám, zůstane stát přede dveřmi.');
+      break;
+    // ----- VĚŽ -----
+    case 'zvon':
+      h = `<h2>Zvon</h2>`;
+      if (s.vez) h += `<p>Když jsi nahlas vyslovil(a) odpověď, zvon se tiše zachvěl a ve zdi pod ním se otevřela skrýš se ${barva('silver')} tlačítkem.</p>`;
+      else h += `<p>Starý bronzový zvon. Kolem okraje je vyryto:</p><div class="napis rytina">Stačí mě vyslovit, a už nejsem.</div>${formular('Odpověď…')}${napovedaHtml('vez')}`;
+      break;
+    case 'mapa':
+      h = `<h2>Hvězdná mapa</h2><p>Na stole je rozvinutá mapa noční oblohy. Na okraji baron připsal:</p>
+        <div class="napis">Hvězdy nejsou ve dne vidět. A některé nejsou vidět vůbec – dokud na ně nezasvítíš fialovým světlem.<br><br>Jednu takovou jsem schoval za svou tváří.</div>`;
       break;
     // ----- POKLADNICE -----
     case 'truhla':
       if (f.chest) h = `<h2>Baronova truhla</h2><p>Na dně truhly leží obálky zapečetěné baronovou pečetí. Jedna z nich je pro tebe, ${esc(JMENO)}.</p>
         ${G.finishedAt ? `<div class="odmena" style="text-align:center">⏱️ Sídlo jste otevřeli za <b>${esc(delkaHry())}</b></div>` : ''}
         ${SC.obalka().replace('<svg','<svg data-akce="obalka"')}<p class="mala" style="text-align:center">Klepni na obálku.</p><div id="obsah-obalky">${obsahObalky}</div>`;
-      else h = `<h2>Baronova truhla</h2><p>Na víku je vyryto pět symbolů:</p><div class="napis rytina" style="text-align:center;font-size:1.7rem">🕯 ★ 🌙 ❄ 🔔</div>
-        <p>Pod nimi je zámek s pěti číslicemi. Vedle zámku drobné písmo: <i>„Kdo se splete, počká.“</i></p>${formular('Kód','cislo')}${napovedaHtml('truhla')}`;
+      else {
+        h = `<h2>Baronova truhla</h2><p>Na víku je vyryto pět symbolů:</p><div class="napis rytina" style="text-align:center;font-size:1.7rem">🕯 ★ 🌙 ❄ 🔔</div>
+          <p>Pod nimi je zámek s pěti číslicemi. Vedle zámku drobné písmo: <i>„Kdo se splete, počká.“</i></p>`;
+        if (DITE()) h += formular('Kód','cislo') + napovedaHtml('truhla');
+        else h += `<div class="napis">Truhla poslouchá jen dědice rodu Misterů. Kód jim můžeš pošeptat, ale zámkem otočí dědic.</div>${napovedaHtml('truhla')}`;
+      }
       break;
     case 'vahy':
       h = `<h2>Zlaté váhy</h2><p>Na stěně nad truhlou visí baronovy váhy. Na závaží ve tvaru měsíce je vyryto 🌙. Vedle je cedulka:</p>
@@ -467,7 +619,8 @@ async function obnovPanel(){
         ${SC.vaha('💍','🪙🪙🪙')}${SC.vaha('👑🪙','💍💍💍')}${SC.vaha('🌙🌙💍','👑🪙🪙🪙🪙🪙')}
         <p class="mala" style="text-align:center">Kolik lotů váží měsíc?</p>${napovedaHtml('vahy')}`;
       break;
-    default: h = '';
+    default:
+      if (PRIBEHY[id]) h = `<h2>${esc(PRIBEHY[id][0])}</h2><div class="napis">${esc(PRIBEHY[id][1])}</div>`;
   }
   if (panelId !== id) return;
   $('#panel-obsah').innerHTML = h;
@@ -477,36 +630,41 @@ async function obnovPanel(){
   tikZamku();
 }
 
-const RESENI = { komoda:'komoda', modra:'modra', pismena:'pismena', suplik:'suplik', police:'police', dvere2:'dvere2', krabicka:'krabicka', truhla:'truhla' };
+// panel → id hádanky (pod tímto id jsou otisky odpovědí)
+const RESENI = { komoda:'komoda', modra:'modra', pismena:'pismena', suplik:'suplik', police:'police', dvere_d2:'dvere2', krabicka:'krabicka', truhla:'truhla',
+  stolek:'stolek', svice:'svice', kalendar:'kalendar', zvon:'vez' };
+// panel → id nápovědy
+const NAP_PANELU = { dvere_d2:'dvere2', zvon:'vez' };
 async function akce(a, el){
   const id = panelId;
   if (a==='napoveda'){
-    if (confirm('Opravdu chcete nápovědu? Uvidí ji všichni hráči.')) Sync.update({['hints/'+id]: true});
+    if (DITE()) Sync.update({['hk/'+(NAP_PANELU[id]||id)+'/'+ROLE.kus]: true});
     return;
   }
   if (a==='jdi'){ jdi(+el.dataset.m); return; }
   if (a==='zaObraz'){ zvuk.ok(); Sync.update({'flags/portret': true}); return; }
   if (a==='uv'){ zvuk.ok(); sviti = true; klicPanelu=''; obnovPanel(); return; }
-  if (a==='vzitLampu'){ if (lampaVolna()){ zvuk.ok(); Sync.update({uvOwner: PID}); } return; }
+  if (a==='vzitLampu'){ if (DITE() && lampaVolna()){ zvuk.ok(); Sync.update({uvOwner: PID}); } return; }
   if (a==='predat'){ zvuk.klik(); Sync.update({uvOwner: el.dataset.pid}); zavriPanel(); toast('Lampu jsi předal(a).'); return; }
   if (a==='obalka'){ otevriObalku(); return; }
   if (a==='zkusit'){
     const inp = $('#odp'); const v = inp.value.trim(); if (!v) return;
     const pid = RESENI[id];
+    if (pid==='truhla' && !DITE()) return;
     if (ZAMKY[pid] && zamekZbyva(pid) > 0){ zvuk.spatne(); tikZamku(); return; }
     if (await overOdpoved(pid, v)){
       zvuk.ok();
       const z = {['solved/'+pid]: norm(v)};
-      if (pid==='suplik') z.uvOwner = PID;
+      if (pid==='suplik' && DITE()) z.uvOwner = PID;
       if (pid==='truhla'){ z['flags/chest'] = true; if (!G.finishedAt) z.finishedAt = now(); }
       Sync.update(z);
     } else {
       zvuk.spatne(); $('#chyba').textContent = 'Nic se nestalo…'; inp.select();
       if (ZAMKY[pid]){
-        const pokusy = (((G.locks||{})[pid]||{}).fails||0) + 1;
-        // truhla: pokaždé 3 minuty; krabička: 1 min, 2 min, 3 min… max 5 min
+        const pokusy = ((((G.locks||{})[pid]||{})[PID]||{}).fails||0) + 1;
+        // truhla: pokaždé 3 minuty; ostatní: 1 min, 2 min, 3 min… max 5 min
         const cekani = (pid==='truhla' ? 180 : Math.min(60*pokusy, 300)) * 1000;
-        await Sync.update({['locks/'+pid]: {fails: pokusy, until: now() + cekani}});
+        await Sync.update({['locks/'+pid+'/'+PID]: {fails: pokusy, until: now() + cekani}});
         tikZamku();
       }
       const po=$('#panel-obsah'); po.classList.remove('cvak'); void po.offsetWidth; po.classList.add('cvak');
@@ -514,22 +672,26 @@ async function akce(a, el){
   }
 }
 
+// Každý hráč má vlastní obálku: soubor obalka-XXXX.enc zašifrovaný kódem truhly + osobním kódem z odkazu.
 let obsahObalky = '';
 async function otevriObalku(){
   const box = $('#obsah-obalky'); box.innerHTML = '<p class="mala">Lámu pečeť…</p>';
   try{
-    const r = await fetch('obalka.enc', {cache:'no-store'});
-    const data = JSON.parse(await desifruj(SV().truhla, await r.text()));
+    const soubor = 'obalka-' + (await sha('ZSF|'+norm(TOKEN))).slice(0,12) + '.enc';
+    const r = await fetch(soubor, {cache:'no-store'});
+    if (!r.ok) throw new Error('chybí ' + soubor);
+    const data = JSON.parse(await desifruj(SV().truhla + norm(TOKEN), await r.text()));
     zvuk.ok();
     obsahObalky = `<div class="napis" style="white-space:pre-wrap">${esc(data.text||'')}</div>${data.img && data.img.startsWith('data:image/')?`<img class="foto-obalka" alt="Fotka" src="${esc(data.img)}">`:''}`;
     box.innerHTML = obsahObalky; box.scrollIntoView({behavior:'smooth', block:'start'});
   } catch(e){
-    box.innerHTML = '<p class="chyba">Obálku se nepodařilo otevřít. (Je nahraný soubor obalka.enc a zašifrovaný správným kódem?)</p>';
+    console.error(e);
+    box.innerHTML = '<p class="chyba">Pečeť nejde zlomit. (Je nahraný tvůj soubor s obálkou?)</p>';
   }
 }
 
-async function panelNalezeno(){
-  panelId = '_nalezeno';
+function panelCas(){
+  panelId = '_cas';
   const hr = hraci();
   let h = `<h2>⏱️ ${G.finishedAt ? 'Celkový čas' : 'Ve hře už'}: ${esc(delkaHry() || '0 min')}</h2>`;
   h += `<h2 style="margin-top:18px">Kdo je kde</h2>` + hr.map(x=>`<div class="nalez"><span class="dot" style="background:${barvaHrace(x.id)};text-align:center">${esc(x.name.slice(0,1).toUpperCase())}</span><span>${esc(x.name)}${x.id===PID?' (ty)':''} – ${esc(MISTNOSTI[x.room]||'?')}</span></div>`).join('');
@@ -540,6 +702,7 @@ async function panelNalezeno(){
 // ===================== START =====================
 async function main(){
   snih();
+  await urciRoli();
   if (CFG.firebase && window.firebase) { try { initFirebase(); } catch(e){ console.error(e); initLokalni(); } }
   else initLokalni();
   if (params.get('reset') && params.get('reset') === CFG.RESET_KEY){

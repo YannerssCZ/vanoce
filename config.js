@@ -7,13 +7,24 @@ window.HRA_CONFIG = {
 
   // Název rozehrané hry. Pro zkoušení použijte např. "test1", na Vánoce "vanoce".
   // Změnou názvu začnete úplně novou hru od nuly.
-  GAME_ID: "test4",
+  GAME_ID: "test5",
 
   // Pro vaše testování: adresa ...?test=skritek přeskočí odpočet.
   TEST_KEY: "skritek",
 
-  // Smazání postupu hry: adresa ...?reset=zimoslav-reset
-  RESET_KEY: "zimoslav-reset",
+  // Smazání postupu hry: adresa ...?reset=mistera-reset
+  RESET_KEY: "mistera-reset",
+
+  // Hráči: každý má v SMS vlastní odkaz ...?h=KÓD (kódy jsou v NAVOD.md).
+  // Tady jsou kódy jen zašifrované, aby si je nikdo nepřečetl.
+  // role "dite" = dědic (smí vzít lampu a otevřít truhlu), "dospely" = strážce rodu.
+  // kus = který kousek nápovědy hráč vidí (děti 0 a 1).
+  HRACI: {
+    "e4f4797e6248e30dce39482732b9a88e84f347a9ab240b080092de7f4d17f881": { role: "dite",    kus: 0 },
+    "a8e7fa4a083d8d1e7343de3bee0eb92bdc80269099bdb201e8f3fcfd6c9a2f22": { role: "dite",    kus: 1 },
+    "6b79da492250a43a5cf4595e6adb160fd50f476ba1b3bd8fffd04956fcbe1070": { role: "dospely", kus: 2 },
+    "8d325da936814dfa5e0ac4890d676ec0905b6b6b387515c51a9b08ff7e9f0e4e": { role: "dospely", kus: 3 }
+  },
 
   // Text na úvodní obrazovce s odpočtem
   PRANI: "Veselé Vánoce! 🎄",

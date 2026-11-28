@@ -18,22 +18,27 @@
 </head>
 <body>
 <h1>✉️ Příprava obálky z truhly</h1>
-<p class="pozn">Tady připravíte obsah obálky, kterou děti uvidí po otevření truhly. Fotka i text se zašifrují kódem truhly,
-takže je nikdo nepřečte dřív, než truhlu otevře. Nic se nikam neodesílá – vše proběhne jen ve vašem prohlížeči.</p>
+<p class="pozn">Tady připravíte obálku pro jednoho hráče. Každý hráč (obě děti, maminka, tchýně) má vlastní obálku –
+uvidí ji jen ten, kdo otevře hru přes svůj odkaz z SMS, a to až po otevření truhly. Fotka i text se zašifrují kódem truhly
+a osobním kódem hráče. Nic se nikam neodesílá – vše proběhne jen ve vašem prohlížeči.</p>
+
+<label>Osobní kód hráče (to, co je v odkazu za ?h=)</label>
+<input id="hrac" autocomplete="off" autocapitalize="off" placeholder="např. jelen27">
+<p class="pozn">Kódy hráčů najdete v návodu (NAVOD.md). Pro každého hráče udělejte obálku zvlášť.</p>
 
 <label>Fotka úkrytu skutečné obálky</label>
 <input type="file" id="foto" accept="image/*">
 <img id="nahled" alt="">
 
 <label>Vzkaz v obálce</label>
-<textarea id="text">Gratuluju! Otevřeli jste baronovu truhlu.
+<textarea id="text">Gratuluju! Otevřeli jste truhlu barona Mistery.
 Skutečný poklad ale není v počítači… Podívejte se pořádně na fotku – tam ho najdete. 🎁</textarea>
 
 <label>Kód truhly</label>
 <input id="kod" inputmode="numeric" placeholder="kód z návodu">
 <p class="pozn">Kód truhly najdete v návodu (NAVOD.md, část Řešení).</p>
 
-<button id="go">Vytvořit soubor obalka.enc</button>
+<button id="go">Vytvořit soubor s obálkou</button>
 <div id="vysledek"></div>
 
 <script>
@@ -54,17 +59,21 @@ document.getElementById('foto').onchange = e => {
 };
 document.getElementById('go').onclick = async () => {
   const kod = document.getElementById('kod').value.trim(), text = document.getElementById('text').value;
+  const hrac = norm(document.getElementById('hrac').value);
+  if (!hrac){ alert('Vyplňte osobní kód hráče.'); return; }
   if (!kod){ alert('Vyplňte kód truhly.'); return; }
+  const hx = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(t)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const nazev = 'obalka-' + (await hx('ZSF|'+hrac)).slice(0,12) + '.enc';
   if (!foto && !confirm('Nevybrali jste fotku. Pokračovat jen s textem?')) return;
-  const raw = await crypto.subtle.digest('SHA-256', te.encode('ZSKEY|'+norm(kod)));
+  const raw = await crypto.subtle.digest('SHA-256', te.encode('ZSKEY|'+norm(kod)+hrac));
   const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, te.encode(JSON.stringify({text, img: foto}))));
   const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12);
   let bin = ''; for (let i=0;i<all.length;i+=8192) bin += String.fromCharCode.apply(null, all.subarray(i, i+8192));
   const blob = new Blob([btoa(bin)], {type:'text/plain'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'obalka.enc'; a.click();
-  document.getElementById('vysledek').innerHTML = '<div class="ok">✅ Soubor <b>obalka.enc</b> se stáhl. Nahrajte ho na GitHub místo původního (přepište ho).</div>';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nazev; a.click();
+  document.getElementById('vysledek').innerHTML = '<div class="ok">✅ Soubor <b>'+nazev+'</b> se stáhl. Nahrajte ho na GitHub (stejnojmenný soubor přepište).</div>';
 };
 </script>
 </body>
