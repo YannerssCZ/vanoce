@@ -233,6 +233,15 @@ window.SCENY = (function(){
     const svicka = (x)=>`<rect x="${x-6}" y="250" width="12" height="60" fill="#efe3c4"/><ellipse cx="${x}" cy="244" rx="5" ry="9" fill="#ffcf5a" filter="url(#zar)"/>
       <rect x="${x-14}" y="310" width="28" height="6" fill="url(#zlato)"/><rect x="${x-3}" y="316" width="6" height="108" fill="url(#zlato)"/><ellipse cx="${x}" cy="424" rx="16" ry="4" fill="url(#zlato)"/>`;
     o += svicka(50) + svicka(350);
+    o += `<g class="hs" data-id="vahy">
+      <rect x="196" y="70" width="8" height="140" fill="url(#zlato)"/><ellipse cx="200" cy="212" rx="34" ry="7" fill="url(#zlato)"/>
+      <circle cx="200" cy="70" r="7" fill="url(#zlato)"/>
+      <rect x="130" y="76" width="140" height="6" rx="3" fill="url(#zlato)"/>
+      <line x1="138" y1="82" x2="122" y2="140" stroke="#c99a3c" stroke-width="1.5"/><line x1="138" y1="82" x2="154" y2="140" stroke="#c99a3c" stroke-width="1.5"/>
+      <line x1="262" y1="82" x2="246" y2="140" stroke="#c99a3c" stroke-width="1.5"/><line x1="262" y1="82" x2="278" y2="140" stroke="#c99a3c" stroke-width="1.5"/>
+      <path d="M116 140 Q138 162 160 140Z" fill="url(#zlato)"/><path d="M240 140 Q262 162 284 140Z" fill="url(#zlato)"/>
+      <text x="138" y="137" text-anchor="middle" font-size="16">🌙</text><text x="262" y="137" text-anchor="middle" font-size="14">🪙🪙</text>
+    </g>`;
     o += `<g opacity=".9">${Array.from({length:14},(_,i)=>`<ellipse cx="${80+(i*37)%250}" cy="${440+(i*13)%60}" rx="11" ry="4" fill="url(#zlato)"/>`).join('')}</g>`;
     o += `<g class="hs" data-id="truhla">`;
     if (f.chest){
@@ -247,9 +256,9 @@ window.SCENY = (function(){
       o += `<path d="M100 300 Q200 230 300 300Z" fill="#6a3e1f" stroke="#2a170a" stroke-width="3"/>
         <rect x="100" y="300" width="200" height="110" rx="6" fill="url(#drevo)" stroke="#2a170a" stroke-width="3" filter="url(#stin)"/>
         ${[0,1,2].map(i=>`<rect x="${100+i*92}" y="262" width="16" height="148" fill="url(#zlato)" opacity=".85"/>`).join('')}
-        <text x="200" y="290" text-anchor="middle" font-size="17" fill="#f6dc8e">🕯 ★ ❄ 🔔</text>
-        <rect x="176" y="322" width="48" height="56" rx="6" fill="url(#zlato)"/>
-        ${[0,1,2,3].map(i=>`<rect x="${181+i*10}" y="342" width="8" height="16" rx="1" fill="#2b2b2b"/>`).join('')}`;
+        <text x="200" y="290" text-anchor="middle" font-size="15" fill="#f6dc8e">🕯 ★ 🌙 ❄ 🔔</text>
+        <rect x="172" y="322" width="56" height="56" rx="6" fill="url(#zlato)"/>
+        ${[0,1,2,3,4].map(i=>`<rect x="${178+i*9}" y="342" width="7" height="16" rx="1" fill="#2b2b2b"/>`).join('')}`;
     }
     o += `</g>` + vignette;
     return wrap(o);
@@ -278,6 +287,18 @@ window.SCENY = (function(){
     </svg>`;
   }
 
+  function vaha(levo, pravo){
+    return `<svg viewBox="0 0 300 120" width="100%" style="max-width:340px;display:block;margin:4px auto" xmlns="http://www.w3.org/2000/svg">
+      <rect x="146" y="22" width="8" height="84" fill="#c99a3c"/><ellipse cx="150" cy="108" rx="40" ry="7" fill="#c99a3c"/><circle cx="150" cy="22" r="6" fill="#e8c36a"/>
+      <rect x="40" y="26" width="220" height="6" rx="3" fill="#e8c36a"/>
+      <line x1="60" y1="32" x2="30" y2="80" stroke="#c99a3c"/><line x1="60" y1="32" x2="90" y2="80" stroke="#c99a3c"/>
+      <line x1="240" y1="32" x2="210" y2="80" stroke="#c99a3c"/><line x1="240" y1="32" x2="270" y2="80" stroke="#c99a3c"/>
+      <path d="M20 80 Q60 104 100 80Z" fill="#e8c36a"/><path d="M200 80 Q240 104 280 80Z" fill="#e8c36a"/>
+      <text x="60" y="76" text-anchor="middle" font-size="${levo.length>4?15:20}">${levo}</text>
+      <text x="240" y="76" text-anchor="middle" font-size="${pravo.length>8?13:pravo.length>4?15:20}">${pravo}</text>
+    </svg>`;
+  }
+
   function obalka(){
     return `<svg class="obalka-svg" viewBox="0 0 300 190" xmlns="http://www.w3.org/2000/svg">
       <rect x="10" y="20" width="280" height="160" rx="6" fill="#f1e4c4" stroke="#b99a5a" stroke-width="3"/>
@@ -286,5 +307,5 @@ window.SCENY = (function(){
     </svg>`;
   }
 
-  return { mistnosti:[sin, knihovna, pracovna, pokladnice], hrad, obalka, hodiny:(h,stitek)=>`<svg viewBox="0 0 80 100" width="70">${defs}${hodiny(40,40,32,h)}${stitek?`<rect x="24" y="80" width="32" height="16" rx="2" fill="url(#zlato)"/><text x="40" y="92.5" text-anchor="middle" font-size="11" font-family="Georgia" fill="#3a2a12">${stitek}</text>`:''}</svg>` };
+  return { mistnosti:[sin, knihovna, pracovna, pokladnice], hrad, obalka, vaha, hodiny:(h,stitek)=>`<svg viewBox="0 0 80 100" width="70">${defs}${hodiny(40,40,32,h)}${stitek?`<rect x="24" y="80" width="32" height="16" rx="2" fill="url(#zlato)"/><text x="40" y="92.5" text-anchor="middle" font-size="11" font-family="Georgia" fill="#3a2a12">${stitek}</text>`:''}</svg>` };
 })();

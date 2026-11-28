@@ -303,6 +303,7 @@ const NAPOVEDY = {
   hodiny: 'Dívejte se jen na krátkou (hodinovou) ručičku. 8 hodin = 8. písmeno abecedy.',
   krabicka: 'Římská čísla najdete pod hodinami na zdi. 8 + 12 není 44 – ale co když je večer? Osm večer je 20:00…',
   dvere3: 'Kde jste viděli modré a zelené tlačítko? Jeden člověk nemůže být na dvou místech zároveň…',
+  vahy: 'Začněte prstenem 💍 – kolik mincí váží? Pak spočítejte korunu 👑. Nakonec měsíc 🌙 (jsou dva!).',
   truhla: 'Každý symbol jste už někde v sídle viděli i s číslicí. Vraťte se na ta místa – a nezapomeňte, že něco je vidět jen ve správném světle.'
 };
 
@@ -457,8 +458,14 @@ async function obnovPanel(){
       if (f.chest) h = `<h2>Baronova truhla</h2><p>Na dně truhly leží obálky zapečetěné baronovou pečetí. Jedna z nich je pro tebe, ${esc(JMENO)}.</p>
         ${G.finishedAt ? `<div class="odmena" style="text-align:center">⏱️ Sídlo jste otevřeli za <b>${esc(delkaHry())}</b></div>` : ''}
         ${SC.obalka().replace('<svg','<svg data-akce="obalka"')}<p class="mala" style="text-align:center">Klepni na obálku.</p><div id="obsah-obalky">${obsahObalky}</div>`;
-      else h = `<h2>Baronova truhla</h2><p>Na víku jsou vyryty čtyři symboly:</p><div class="napis rytina" style="text-align:center;font-size:1.8rem">🕯 ★ ❄ 🔔</div>
-        <p>Pod nimi je zámek se čtyřmi číslicemi.</p>${formular('Kód','cislo')}${napovedaHtml('truhla')}`;
+      else h = `<h2>Baronova truhla</h2><p>Na víku je vyryto pět symbolů:</p><div class="napis rytina" style="text-align:center;font-size:1.7rem">🕯 ★ 🌙 ❄ 🔔</div>
+        <p>Pod nimi je zámek s pěti číslicemi. Vedle zámku drobné písmo: <i>„Kdo se splete, počká.“</i></p>${formular('Kód','cislo')}${napovedaHtml('truhla')}`;
+      break;
+    case 'vahy':
+      h = `<h2>Zlaté váhy</h2><p>Na stěně nad truhlou visí baronovy váhy. Na závaží ve tvaru měsíce je vyryto 🌙. Vedle je cedulka:</p>
+        <div class="napis rytina">Jedna mince 🪙 váží přesně jeden lot.<br>Všechny tři váhy jsou v rovnováze.</div>
+        ${SC.vaha('💍','🪙🪙🪙')}${SC.vaha('👑🪙','💍💍💍')}${SC.vaha('🌙🌙💍','👑🪙🪙🪙🪙🪙')}
+        <p class="mala" style="text-align:center">Kolik lotů váží měsíc?</p>${napovedaHtml('vahy')}`;
       break;
     default: h = '';
   }
@@ -497,7 +504,8 @@ async function akce(a, el){
       zvuk.spatne(); $('#chyba').textContent = 'Nic se nestalo…'; inp.select();
       if (ZAMKY[pid]){
         const pokusy = (((G.locks||{})[pid]||{}).fails||0) + 1;
-        const cekani = Math.min(60*pokusy, 300) * 1000;   // 1 min, 2 min, 3 min… max 5 min
+        // truhla: pokaždé 3 minuty; krabička: 1 min, 2 min, 3 min… max 5 min
+        const cekani = (pid==='truhla' ? 180 : Math.min(60*pokusy, 300)) * 1000;
         await Sync.update({['locks/'+pid]: {fails: pokusy, until: now() + cekani}});
         tikZamku();
       }
