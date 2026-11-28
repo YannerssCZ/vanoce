@@ -7,7 +7,7 @@ window.HRA_CONFIG = {
 
   // Název rozehrané hry. Pro zkoušení použijte např. "test1", na Vánoce "vanoce".
   // Změnou názvu začnete úplně novou hru od nuly.
-  GAME_ID: "vanoce",
+  GAME_ID: "test1",
 
   // Pro vaše testování: adresa ...?test=skritek přeskočí odpočet.
   TEST_KEY: "skritek",
@@ -20,14 +20,11 @@ window.HRA_CONFIG = {
 
   // Připojení k Firebase (návod v NAVOD.md). Dokud je zde null, hra běží
   // v testovacím režimu – synchronizuje se jen mezi okny jednoho prohlížeče.
-  firebase: null
-  /* Po založení Firebase sem vložte něco takového:
   firebase: {
-    apiKey: "AIza....",
-    authDomain: "unikovka-xxxx.firebaseapp.com",
-    databaseURL: "https://unikovka-xxxx-default-rtdb.europe-west1.firebasedatabase.app",
-    projectId: "unikovka-xxxx",
-    appId: "1:....:web:...."
+    apiKey: "AIzaSyB-lq36jf-z8-v5UhCrrF5ihI6Mesoc4LE",
+    authDomain: "zamcene-sidlo.firebaseapp.com",
+    databaseURL: "https://zamcene-sidlo-default-rtdb.europe-west1.firebasedatabase.app",
+    projectId: "zamcene-sidlo",
+    appId: "1:143029221170:web:573e33151f61fba5ac492b"
   }
-  */
 };
