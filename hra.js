@@ -570,7 +570,7 @@ async function obnovPanel(){
         <div class="napis">Předevčírem mi bylo 17.<br>Příští rok mi bude 20.<br><br>Kdy mám narozeniny?</div>${formular('Datum')}${napovedaHtml('kalendar')}`;
       break;
     case 'okno':
-      h = `<h2>Okno</h2><p>Venku tiše sněží. Na zamlženém skle je někdo prstem napsal:</p><div class="napis">Kdo chce poklad, nesmí být sám.</div>`;
+      h = `<h2>Okno</h2><p>Venku tiše sněží. Na zamlženém skle někdo prstem napsal:</p><div class="napis">Kdo chce poklad, nesmí být sám.</div>`;
       break;
     case 'denik':
       h = `<h2>Baronův deník</h2><p>Poslední zápis:</p><div class="napis">Pokladnici jsem zamkl tak, jak to ještě nikdo neudělal.
