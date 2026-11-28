@@ -102,3 +102,4 @@ body.panel-on #panel-bg{opacity:1;pointer-events:auto}
 .obalka-svg:active{transform:scale(.98)}
 @keyframes cvak{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
 .cvak{animation:cvak .35s}
+#lista .predmet{border-color:#6b5aa8;color:#e5dcff;background:rgba(120,90,220,.18)}

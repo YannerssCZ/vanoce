@@ -99,7 +99,10 @@ function barvaHrace(id){ let h=0; for (const c of id) h=(h*31+c.charCodeAt(0))>>
 const F = () => G.flags || {};
 const SV = () => G.solved || {};
 const odemceno = i => i===0 || (i===1 && F().d1) || (i===2 && SV().dvere2) || (i===3 && F().d3);
-const maUV = () => !!SV().suplik;
+// UV lampa patří jednomu hráči. Když jeho telefon zmizí ze hry, lampa „leží v zásuvce“.
+const majitelUV = () => SV().suplik ? (G.uvOwner || null) : null;
+const maUV = () => !!SV().suplik && majitelUV() === PID;
+const lampaVolna = () => !!SV().suplik && !hraci().some(p=>p.id===majitelUV());
 
 // ===================== ZVUKY =====================
 let AC = null;
@@ -204,12 +207,13 @@ function vykresli(){
   svetla();
 
   // inventář
-  $('#inventar').innerHTML = maUV() ? `<span class="predmet">🔦 UV lampa</span>` : '';
+  $('#inventar').innerHTML = maUV() ? `<button class="predmet" id="btn-lampa">🔦 UV lampa</button>` : '';
+  if ($('#btn-lampa')) $('#btn-lampa').onclick = ()=>otevriPanel('_lampa');
 
   if (Sync.nacteno && JMENO && !G.startedAt) Sync.update({startedAt: now()});
   zkontrolujDvere();
-  const pk = JSON.stringify([f, s, G.hints||{}]);
-  if (panelId && panelId[0] !== '_' && pk !== klicPanelu) { klicPanelu = pk; obnovPanel(); }
+  const pk = JSON.stringify([f, s, G.hints||{}, G.uvOwner||'', panelId==='_lampa'||panelId==='suplik' ? hraci().map(p=>p.id+p.room) : 0]);
+  if (panelId && (panelId[0] !== '_' || panelId==='_lampa') && pk !== klicPanelu) { klicPanelu = pk; obnovPanel(); }
 }
 
 // ---------- tlačítka držená současně ----------
@@ -299,10 +303,11 @@ const NAPOVEDY = {
   hodiny: 'Dívejte se jen na krátkou (hodinovou) ručičku. 8 hodin = 8. písmeno abecedy.',
   krabicka: 'Čtěte každý řádek nahlas a popisujte předchozí: „jedna jednička“ → 11, „dvě jedničky“ → 21…',
   dvere3: 'Kde jste viděli modré a zelené tlačítko? Jeden člověk nemůže být na dvou místech zároveň…',
-  truhla: 'Každý symbol jste už někde v sídle našli i s číslicí. Podívejte se do „📜 Nalezeno“.'
+  truhla: 'Každý symbol jste už někde v sídle viděli i s číslicí. Vraťte se na ta místa – a nezapomeňte, že něco je vidět jen ve správném světle.'
 };
 
-function otevriPanel(id){ panelId = id; klicPanelu = ''; obnovPanel(); document.body.classList.add('panel-on'); }
+let sviti = false;
+function otevriPanel(id){ panelId = id; klicPanelu = ''; sviti = false; obnovPanel(); document.body.classList.add('panel-on'); }
 function zavriPanel(){ panelId = null; document.body.classList.remove('panel-on'); }
 $('#panel-bg').onclick = zavriPanel; $('#panel-zavrit').onclick = zavriPanel;
 
@@ -336,6 +341,14 @@ async function obnovPanel(){
   const fokus = document.activeElement && document.activeElement.id==='odp' ? $('#odp').value : null;
   let h = '';
   switch(id){
+    case '_lampa': {
+      const tu = hraci().filter(p=>p.id!==PID && p.room===mistnost);
+      h = `<h2>🔦 UV lampa</h2><p>Malá lampa, která ukazuje neviditelný inkoust. Svítit s ní může jen ten, kdo ji drží.</p>`;
+      if (!maUV()) h += `<p class="mala">Lampu už nemáš.</p>`;
+      else if (tu.length) h += `<p>Předat lampu hráči v této místnosti:</p>` + tu.map(p=>`<button class="btn-2" data-akce="predat" data-pid="${esc(p.id)}">Předat – ${esc(p.name)}</button>`).join('');
+      else h += `<p class="mala">Lampu můžeš předat jen někomu, kdo je ve stejné místnosti jako ty.</p>`;
+      break;
+    }
     // ----- SÍŇ -----
     case 'kabat':
       h = `<h2>Kabát na věšáku</h2><p>V kapse kabátu je složený dopis:</p>
@@ -349,7 +362,7 @@ async function obnovPanel(){
           <button class="btn-hl" data-akce="zaObraz">Podívat se za obraz</button>${napovedaHtml('portret')}`;
       } else {
         h = `<h2>Portrét barona</h2><p>Obraz je odklopený. Ve zdi za ním je výklenek s <b style="color:#ff6b5e">červeným tlačítkem</b>.</p>`;
-        if (f.uvstar){ const r = await odmena('star'); h += `<div class="odmena">${esc(r?r.text:'')}</div>`; }
+        if (maUV() && sviti){ const r = await odmena('star'); h += `<div class="odmena">${esc(r?r.text:'')}</div>`; }
         else if (maUV()) h += `<button class="btn-hl" data-akce="uv">🔦 Posvítit UV lampou na zadní stranu plátna</button>`;
         else h += `<p class="mala">Zadní strana plátna je prázdná… nebo se to jen zdá?</p>`;
       }
@@ -387,7 +400,12 @@ async function obnovPanel(){
       break;
     case 'suplik':
       h = `<h2>Zásuvka psacího stolu</h2>`;
-      if (s.suplik) h += `<p>V zásuvce ležela malá <b>UV lampa</b> – ta, co ukazuje neviditelný inkoust. Máte ji u sebe (🔦 dole).</p>`;
+      if (s.suplik){
+        const maj = hraci().find(p=>p.id===majitelUV());
+        if (maUV()) h += `<p>V zásuvce ležela malá <b>UV lampa</b> – ta, co ukazuje neviditelný inkoust. Máš ji u sebe (🔦 dole).</p>`;
+        else if (maj) h += `<p>Zásuvka je prázdná. UV lampu si vzal(a) <b>${esc(maj.name)}</b>.</p>`;
+        else h += `<p>V zásuvce leží malá <b>UV lampa</b>.</p><button class="btn-hl" data-akce="vzitLampu">🔦 Vzít lampu</button>`;
+      }
       else h += `<p>Na zámku zásuvky je vyryto:</p><div class="napis rytina">Čím víc mě je, tím méně vidíš.</div>${formular('Odpověď…')}${napovedaHtml('suplik')}`;
       break;
     case 'police':
@@ -460,7 +478,9 @@ async function akce(a, el){
   }
   if (a==='jdi'){ jdi(+el.dataset.m); return; }
   if (a==='zaObraz'){ zvuk.ok(); Sync.update({'flags/portret': true}); return; }
-  if (a==='uv'){ zvuk.ok(); Sync.update({'flags/uvstar': true}); return; }
+  if (a==='uv'){ zvuk.ok(); sviti = true; klicPanelu=''; obnovPanel(); return; }
+  if (a==='vzitLampu'){ if (lampaVolna()){ zvuk.ok(); Sync.update({uvOwner: PID}); } return; }
+  if (a==='predat'){ zvuk.klik(); Sync.update({uvOwner: el.dataset.pid}); zavriPanel(); toast('Lampu jsi předal(a).'); return; }
   if (a==='obalka'){ otevriObalku(); return; }
   if (a==='zkusit'){
     const inp = $('#odp'); const v = inp.value.trim(); if (!v) return;
@@ -469,6 +489,7 @@ async function akce(a, el){
     if (await overOdpoved(pid, v)){
       zvuk.ok();
       const z = {['solved/'+pid]: norm(v)};
+      if (pid==='suplik') z.uvOwner = PID;
       if (pid==='truhla'){ z['flags/chest'] = true; if (!G.finishedAt) z.finishedAt = now(); }
       Sync.update(z);
     } else {
@@ -500,18 +521,8 @@ async function otevriObalku(){
 
 async function panelNalezeno(){
   panelId = '_nalezeno';
-  const f = F(), s = SV();
-  const polozky = [];
-  if (s.pismena) polozky.push(await odmena('candle'));
-  if (f.uvstar) polozky.push(await odmena('star'));
-  if (s.police) polozky.push(await odmena('snow'));
-  if (s.krabicka) polozky.push(await odmena('bell'));
-  let h = `<h2>📜 Nalezeno</h2>`;
-  const p = polozky.filter(Boolean);
-  h += p.length ? p.map(x=>`<div class="nalez"><b>${x.sym}</b><span>= <b style="font-size:1.2rem;color:var(--zlato)">${esc(x.d)}</b></span></div>`).join('')
-       : `<p class="mala">Zatím nic. Prohledávejte sídlo!</p>`;
   const hr = hraci();
-  if (G.startedAt) h += `<p class="mala" style="margin-top:12px">⏱️ ${G.finishedAt ? 'Celkový čas' : 'Ve hře už'}: <b>${esc(delkaHry())}</b></p>`;
+  let h = `<h2>⏱️ ${G.finishedAt ? 'Celkový čas' : 'Ve hře už'}: ${esc(delkaHry() || '0 min')}</h2>`;
   h += `<h2 style="margin-top:18px">Kdo je kde</h2>` + hr.map(x=>`<div class="nalez"><span class="dot" style="background:${barvaHrace(x.id)};text-align:center">${esc(x.name.slice(0,1).toUpperCase())}</span><span>${esc(x.name)}${x.id===PID?' (ty)':''} – ${esc(MISTNOSTI[x.room]||'?')}</span></div>`).join('');
   $('#panel-obsah').innerHTML = h;
   document.body.classList.add('panel-on');
