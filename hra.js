@@ -304,8 +304,23 @@ function napovedaHtml(id){
 }
 function formular(placeholder, typ){
   return `<input id="odp" ${typ==='cislo'?'inputmode="numeric"':''} autocomplete="off" autocapitalize="off" placeholder="${placeholder}">
-    <div class="chyba" id="chyba"></div><button class="btn-hl" data-akce="zkusit">Zkusit</button>`;
+    <div class="chyba" id="chyba"></div><div class="chyba" id="zamek-info"></div><button class="btn-hl" data-akce="zkusit">Zkusit</button>`;
 }
+
+// ---------- časový zámek po špatném pokusu (sdílený pro všechny hráče) ----------
+const ZAMKY = { krabicka: true, truhla: true };
+function zamekZbyva(pid){ const l = (G.locks||{})[pid]; return l ? Math.max(0, (l.until||0) - now()) : 0; }
+function tikZamku(){
+  const el = $('#zamek-info'), btn = document.querySelector('#panel-obsah [data-akce="zkusit"]');
+  if (!el || !btn) return;
+  const pid = RESENI[panelId], z = pid && ZAMKY[pid] ? zamekZbyva(pid) : 0;
+  if (z > 0){
+    const sec = Math.ceil(z/1000);
+    el.textContent = '🔒 Zámek se po špatném pokusu zasekl. Další pokus za ' + Math.floor(sec/60) + ':' + String(sec%60).padStart(2,'0');
+    btn.disabled = true; btn.style.opacity = .45;
+  } else { el.textContent = ''; btn.disabled = false; btn.style.opacity = ''; }
+}
+setInterval(tikZamku, 1000);
 
 async function obnovPanel(){
   const id = panelId, f = F(), s = SV();
@@ -423,6 +438,7 @@ async function obnovPanel(){
   if (fokus !== null && $('#odp')){ $('#odp').value = fokus; $('#odp').focus(); }
   const inp = $('#odp'); if (inp) inp.onkeydown = e=>{ if (e.key==='Enter') akce('zkusit'); };
   $('#panel-obsah').querySelectorAll('[data-akce]').forEach(el=>el.onclick = ()=>akce(el.dataset.akce, el));
+  tikZamku();
 }
 
 const RESENI = { komoda:'komoda', modra:'modra', pismena:'pismena', suplik:'suplik', police:'police', dvere2:'dvere2', krabicka:'krabicka', truhla:'truhla' };
@@ -439,6 +455,7 @@ async function akce(a, el){
   if (a==='zkusit'){
     const inp = $('#odp'); const v = inp.value.trim(); if (!v) return;
     const pid = RESENI[id];
+    if (ZAMKY[pid] && zamekZbyva(pid) > 0){ zvuk.spatne(); tikZamku(); return; }
     if (await overOdpoved(pid, v)){
       zvuk.ok();
       const z = {['solved/'+pid]: norm(v)};
@@ -446,6 +463,12 @@ async function akce(a, el){
       Sync.update(z);
     } else {
       zvuk.spatne(); $('#chyba').textContent = 'Nic se nestalo…'; inp.select();
+      if (ZAMKY[pid]){
+        const pokusy = (((G.locks||{})[pid]||{}).fails||0) + 1;
+        const cekani = Math.min(60*pokusy, 300) * 1000;   // 1 min, 2 min, 3 min… max 5 min
+        await Sync.update({['locks/'+pid]: {fails: pokusy, until: now() + cekani}});
+        tikZamku();
+      }
       const po=$('#panel-obsah'); po.classList.remove('cvak'); void po.offsetWidth; po.classList.add('cvak');
     }
   }
