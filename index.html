@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1424">
+<title>Zamčené sídlo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%B0%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+<div id="snih" aria-hidden="true"></div>
+
+<!-- ODPOČET -->
+<section id="scr-odpocet" class="scr">
+  <div class="hrad-wrap" id="hrad"></div>
+  <h1 class="titul">Zamčené sídlo</h1>
+  <p class="prani" id="prani"></p>
+  <div class="odpocet" id="odpocet"></div>
+  <p class="mala">Brána se otevře <span id="start-txt"></span></p>
+</section>
+
+<!-- ÚVOD + JMÉNO -->
+<section id="scr-uvod" class="scr">
+  <div class="karta">
+    <h1 class="titul">Zamčené sídlo</h1>
+    <p>Baron <b>Zimoslav z&nbsp;Mrazova</b> byl podivín. Celý život sbíral hádanky, zámky a&nbsp;tajné skrýše.
+    Než odjel na dalekou cestu, zamkl své sídlo a&nbsp;do poslední komnaty uložil poklad.</p>
+    <p><i>„Kdo přijde sám, zůstane stát přede dveřmi,“</i> říkával prý.</p>
+    <p>Brána se právě otevřela.</p>
+    <label for="jmeno">Kdo vstupuje?</label>
+    <input id="jmeno" maxlength="16" autocomplete="off" placeholder="Tvoje jméno">
+    <button id="vstoupit" class="btn-hl">Vstoupit</button>
+  </div>
+</section>
+
+<!-- HRA -->
+<section id="scr-hra" class="scr">
+  <header id="mapa"></header>
+  <div id="scena-wrap"><div id="scena"></div><div id="nazev-mistnosti"></div></div>
+  <footer id="lista">
+    <button id="btn-nalezeno">📜 Nalezeno</button>
+    <div id="inventar"></div>
+    <span id="sync-stav" title="Spojení"></span>
+  </footer>
+</section>
+
+<!-- SPODNÍ PANEL (detail předmětu) -->
+<div id="panel-bg"></div>
+<div id="panel" role="dialog" aria-modal="true">
+  <div class="panel-uchyt"></div>
+  <button id="panel-zavrit" aria-label="Zavřít">✕</button>
+  <div id="panel-obsah"></div>
+</div>
+
+<div id="toast"></div>
+
+<script src="config.js"></script>
+<script src="tajne.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="sceny.js"></script>
+<script src="hra.js"></script>
+</body>
+</html>
