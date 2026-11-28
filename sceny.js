@@ -194,7 +194,8 @@ window.SCENY = (function(){
     let o = shell('#1c2647','#11182e','#3a2a1a','#291c10', hvezdy);
     // hodiny
     o += `<g class="hs" data-id="hodiny"><rect x="30" y="54" width="340" height="66" rx="8" fill="#2a1a0c" opacity=".6"/>
-      ${hodiny(75,87,25,8)}${hodiny(158,87,25,12)}${hodiny(242,87,25,1)}${hodiny(325,87,25,4)}</g>`;
+      ${hodiny(75,87,25,8)}${hodiny(158,87,25,12)}${hodiny(242,87,25,1)}${hodiny(325,87,25,4)}
+      ${[[75,'I'],[158,'II'],[242,'III'],[325,'IV']].map(([x,t])=>`<rect x="${x-14}" y="122" width="28" height="14" rx="2" fill="url(#zlato)"/><text x="${x}" y="133" text-anchor="middle" font-size="10" font-family="Georgia" fill="#3a2a12">${t}</text>`).join('')}</g>`;
     // okno
     o += `<g class="hs" data-id="okno">
       <rect x="22" y="150" width="100" height="140" rx="50" ry="50" fill="#0a1022" stroke="#5a3518" stroke-width="7"/>
@@ -285,5 +286,5 @@ window.SCENY = (function(){
     </svg>`;
   }
 
-  return { mistnosti:[sin, knihovna, pracovna, pokladnice], hrad, obalka, hodiny:(h)=>`<svg viewBox="0 0 80 80" width="70">${defs}${hodiny(40,40,32,h)}</svg>` };
+  return { mistnosti:[sin, knihovna, pracovna, pokladnice], hrad, obalka, hodiny:(h,stitek)=>`<svg viewBox="0 0 80 100" width="70">${defs}${hodiny(40,40,32,h)}${stitek?`<rect x="24" y="80" width="32" height="16" rx="2" fill="url(#zlato)"/><text x="40" y="92.5" text-anchor="middle" font-size="11" font-family="Georgia" fill="#3a2a12">${stitek}</text>`:''}</svg>` };
 })();

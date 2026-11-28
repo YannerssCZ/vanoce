@@ -301,7 +301,7 @@ const NAPOVEDY = {
   dopis: 'Kolik bylo mudrců (tří králů)? O tolik písmen v abecedě se u každého písmene vraťte: D → A.',
   dvere2: 'Začněte řádkem 6417 – ty číslice v kódu vůbec nejsou. Pak porovnejte řádky 1384 a 2736.',
   hodiny: 'Dívejte se jen na krátkou (hodinovou) ručičku. 8 hodin = 8. písmeno abecedy.',
-  krabicka: 'Čtěte každý řádek nahlas a popisujte předchozí: „jedna jednička“ → 11, „dvě jedničky“ → 21…',
+  krabicka: 'Římská čísla najdete pod hodinami na zdi. 8 + 12 není 44 – ale co když je večer? Osm večer je 20:00…',
   dvere3: 'Kde jste viděli modré a zelené tlačítko? Jeden člověk nemůže být na dvou místech zároveň…',
   truhla: 'Každý symbol jste už někde v sídle viděli i s číslicí. Vraťte se na ta místa – a nezapomeňte, že něco je vidět jen ve správném světle.'
 };
@@ -428,7 +428,7 @@ async function obnovPanel(){
     // ----- PRACOVNA -----
     case 'hodiny':
       h = `<h2>Hodiny na zdi</h2><p>Čtvery hodiny. Všechny stojí.</p><div style="display:flex;justify-content:center;gap:4px;flex-wrap:wrap">
-        ${[8,12,1,4].map(x=>SC.hodiny(x)).join('')}</div>
+        ${[[8,'I'],[12,'II'],[1,'III'],[4,'IV']].map(([x,t])=>SC.hodiny(x,t)).join('')}</div>
         <div class="napis rytina">Malá ručička ví víc než velká.<br>Jedna je A.</div>${napovedaHtml('hodiny')}`;
       break;
     case 'okno':
@@ -442,8 +442,9 @@ async function obnovPanel(){
     case 'krabicka':
       h = `<h2>Dřevěná krabička</h2>`;
       if (s.krabicka){ const r = await odmena('bell'); h += `<div class="odmena">${esc(r?r.text:'')}</div>`; }
-      else h += `<p>Zámek krabičky má jen jedno číselné kolečko. Na víku je vyřezáno:</p>
-        <div class="napis rytina radky">1<br>11<br>21<br>1211<br>111221<br>?</div><p>Pod tím drobným písmem: <i>„Zámek chce jen první číslici dalšího řádku.“</i></p>
+      else h += `<p>Zámek krabičky má jen jedno číselné kolečko. Na víku je baronovou rukou vyřezáno:</p>
+        <div class="napis">Pracoval jsem po nocích a denní čas jsem skoro neznal.</div>
+        <div class="napis rytina radky">I + II = 44<br>I + III = 33<br>IV − III = ?</div>
         ${formular('Číslice','cislo')}${napovedaHtml('krabicka')}`;
       break;
     case 'dvere3':
