@@ -5,6 +5,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 const params = new URLSearchParams(location.search);
+// Testovací odkazy (&test=…) hrají v oddělené zkušební hře, ostrou hru nikdy nezmění.
+const TEST = !!window.HRA_CONFIG && params.get('test') === window.HRA_CONFIG.TEST_KEY;
+if (TEST) window.HRA_CONFIG.GAME_ID = window.HRA_CONFIG.TEST_GAME_ID || 'test';
 const MISTNOSTI = ['Vstupní síň','Ložnice','Knihovna','Kaple','Pracovna','Věž','Pokladnice'];
 const KRATCE    = ['Síň','Ložnice','Knihovna','Kaple','Pracovna','Věž','Poklad'];
 const BARVY_HRACU = ['#ffd23f','#ff8a65','#7fdbff','#b8f28c','#f7a8ff','#ffffff'];
@@ -60,6 +63,7 @@ function initLokalni(){
   addEventListener('pagehide', ()=>{ const z={}; odpojit.forEach(c=>z[c]=null); Sync.update(z); });
   if (bc) bc.onmessage = nacti;
   addEventListener('storage', e=>{ if (e.key===KEY) nacti(); });
+  Sync.jednou = (cesta, hodnota) => (G && G[cesta]) ? Promise.resolve() : Sync.update({[cesta]: hodnota});
   Sync.reset = () => { localStorage.removeItem(KEY); if (bc) bc.postMessage(1); };
   Sync.nacteno = true;
   nacti();
@@ -73,6 +77,7 @@ function initFirebase(){
   db.ref('.info/connected').on('value', s=>{ const el=$('#sync-stav'); el.className = s.val()?'ok':''; el.title = s.val()?'Připojeno':'Nepřipojeno'; if (s.val()) heartbeat(); });
   root.on('value', s=>{ G = s.val() || {}; Sync.nacteno = true; zmena(); });
   Sync.update = (zmeny) => root.update(zmeny);
+  Sync.jednou = (cesta, hodnota) => root.child(cesta).transaction(v => v || hodnota);
   Sync.odpojeni = (cesta) => root.child(cesta).onDisconnect().remove();
   Sync.reset = () => root.remove();
 }
@@ -150,17 +155,34 @@ function snih(){
   s.innerHTML = h;
 }
 
+// Odpočet: kdo první vstoupí, zapíše čas otevření (teď + CEKANI_MIN) a ten platí pro všechny.
+const CEKANI = () => (TEST && +params.get('cekani') ? +params.get('cekani') : (CFG.CEKANI_MIN||90)) * 60000;
+async function vstup(){
+  while (!Sync.nacteno) await new Promise(r=>setTimeout(r,100));
+  if (TEST && !params.get('cekani')) { startHry(); return; }
+  const od = TEST ? 0 : new Date(CFG.BRANA_OD).getTime();
+  if (!G.otevreni && now() < od){
+    $('#hrad').innerHTML = SC.hrad(); $('#prani').textContent = CFG.PRANI || '';
+    $('#odpocet').innerHTML = ''; $('#odpocet-txt').textContent = 'Brána sídla zatím spí. Probudí se na Štědrý večer.';
+    obrazovka('scr-odpocet');
+    setTimeout(()=>location.reload(), Math.min(od - now() + 2000, 36e5));
+    return;
+  }
+  if (!G.otevreni) await Sync.jednou('otevreni', now() + CEKANI());
+  if (now() >= G.otevreni){ startHry(); return; }
+  odpocet();
+}
 function odpocet(){
-  const start = new Date(CFG.START).getTime();
   $('#hrad').innerHTML = SC.hrad();
   $('#prani').textContent = CFG.PRANI || '';
-  $('#start-txt').textContent = new Date(start).toLocaleString('cs-CZ',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
   const tik = () => {
-    const z = start - Date.now();
-    if (z <= 0){ clearInterval(iv); spust(); return; }
-    const d=Math.floor(z/864e5), h=Math.floor(z/36e5)%24, m=Math.floor(z/6e4)%60, s=Math.floor(z/1e3)%60;
+    const start = G.otevreni; if (!start) return;
+    $('#odpocet-txt').textContent = 'Brána se otevře v ' + new Date(start).toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'});
+    const z = start - now();
+    if (z <= 0){ clearInterval(iv); zvuk.ok(); startHry(); return; }
+    const h=Math.floor(z/36e5), m=Math.floor(z/6e4)%60, s=Math.floor(z/1e3)%60;
     const bl = (v,t)=>`<div><b>${String(v).padStart(2,'0')}</b><span>${t}</span></div>`;
-    $('#odpocet').innerHTML = (d?bl(d,'dní'):'') + bl(h,'hod') + bl(m,'min') + bl(s,'sek');
+    $('#odpocet').innerHTML = bl(h,'hod') + bl(m,'min') + bl(s,'sek');
   };
   const iv = setInterval(tik, 1000); tik();
   obrazovka('scr-odpocet');
@@ -175,9 +197,9 @@ function spust(){
   $('#role-txt').innerHTML = DITE()
     ? `Jsi <b>dědic rodu Misterů</b>. Jen dědicové smějí nést kouzelnou lampu a otočit zámkem baronovy truhly.`
     : `Jsi <b>strážkyně rodu Misterů</b>. Dědicům můžeš radit, držet tlačítka a luštit s nimi – ale lampu ani truhlu za ně neotevřeš.`;
-  if (JMENO){ startHry(); return; }
+  if (JMENO){ vstup(); return; }
   const inp = $('#jmeno');
-  const go = () => { const j = inp.value.trim(); if (!j){ inp.focus(); return; } JMENO = j.slice(0,16); MOJE.setItem('zs_jmeno', JMENO); zvuk.ok(); startHry(); };
+  const go = () => { const j = inp.value.trim(); if (!j){ inp.focus(); return; } JMENO = j.slice(0,16); MOJE.setItem('zs_jmeno', JMENO); zvuk.ok(); vstup(); };
   $('#vstoupit').onclick = go; inp.onkeydown = e=>{ if (e.key==='Enter') go(); };
 }
 
@@ -710,8 +732,7 @@ async function main(){
     location.href = location.pathname; return;
   }
   if (params.get('jmeno')==='zmenit'){ MOJE.removeItem('zs_jmeno'); JMENO=''; }
-  const start = new Date(CFG.START).getTime();
-  if (Date.now() >= start || params.get('test') === CFG.TEST_KEY) spust(); else odpocet();
+  spust();
 }
 main();
 })();

@@ -2,15 +2,18 @@
 //  NASTAVENÍ HRY – tady upravujete vše potřebné
 // ============================================================
 window.HRA_CONFIG = {
-  // Kdy se hra otevře (do té doby běží odpočet). Formát: RRRR-MM-DDTHH:MM:SS+01:00
-  START: "2026-12-24T19:00:00+01:00",
+  // Kdo první vstoupí (zadá jméno), spustí všem odpočet CEKANI_MIN minut.
+  // Spustit ho jde nejdřív v BRANA_OD – kdyby někdo odkaz otevřel dřív, uvidí jen „brána zatím spí“.
+  BRANA_OD: "2026-12-24T15:00:00+01:00",
+  CEKANI_MIN: 90,
 
-  // Název rozehrané hry. Pro zkoušení použijte např. "test1", na Vánoce "vanoce".
-  // Změnou názvu začnete úplně novou hru od nuly.
-  GAME_ID: "test5",
+  // Název ostré hry. Změnou názvu začnete úplně novou hru od nuly.
+  GAME_ID: "vanoce",
 
-  // Pro vaše testování: adresa ...?test=skritek přeskočí odpočet.
+  // Testování: k odkazu přidejte &test=skritek → hraje se v oddělené zkušební hře TEST_GAME_ID
+  // (ostrou hru to nezmění) a odpočet se přeskočí. S &cekani=2 se vyzkouší odpočet 2 minuty.
   TEST_KEY: "skritek",
+  TEST_GAME_ID: "test6",
 
   // Smazání postupu hry: adresa ...?reset=mistera-reset
   RESET_KEY: "mistera-reset",
