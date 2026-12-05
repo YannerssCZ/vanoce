@@ -129,7 +129,7 @@ const lampaVolna = () => !!SV().suplik && !hraci().some(p=>p.id===majitelUV());
 let AC = null;
 function ton(f, d, typ, hl){
   try{
-    AC = AC || new (window.AudioContext||window.webkitAudioContext)();
+    AC = AC || HUDBA.ctx();
     const o = AC.createOscillator(), g = AC.createGain();
     o.type = typ||'sine'; o.frequency.value = f; g.gain.value = hl||.12;
     g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + d);
@@ -213,6 +213,8 @@ function startHry(){
   posluchaci.push(vykresli);
   vykresli();
   $('#btn-nalezeno').onclick = panelCas;
+  const bh = $('#btn-hudba'); bh.textContent = HUDBA.muted() ? '🔇' : '🔊';
+  bh.onclick = () => { bh.textContent = HUDBA.toggle() ? '🔇' : '🔊'; };
   if (Sync.mode==='lok'){ $('#sync-stav').className='lok'; $('#sync-stav').title='Testovací režim (bez Firebase)'; }
 }
 
@@ -237,6 +239,7 @@ function vykresli(){
   predchoziF = {chest: f.chest, d2: f.d2, _kod: !!s.dvere2};
   for (let i=1;i<MISTNOSTI.length;i++) predchoziF['m'+i] = odemceno(i);
   if (!odemceno(mistnost)) mistnost = 0;
+  HUDBA.room(mistnost);
 
   // mapa
   const hr = hraci();
